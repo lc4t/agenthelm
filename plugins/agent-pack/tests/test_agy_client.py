@@ -137,8 +137,9 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(rows["gemini"]["lifecycle"], "deprecated")   # the contrast: only a deprecated client is marked
         text = [line for line in registry.render_text(data).splitlines() if line.lstrip().startswith("agy")]
         self.assertEqual(len(text), 1)
-        self.assertNotIn(agenthelm._("；已弃用（厂商已用其他客户端取代它）"), text[0])
+        self.assertNotIn(agenthelm._("；不再维护（厂商已用其他客户端取代它）"), text[0])
         self.assertNotIn("deprecated", text[0])
+        self.assertNotIn("no longer maintained", text[0])
         self.assertNotIn("agy", registry.deprecated_ids())
 
 

@@ -769,6 +769,11 @@ STEP_TEXTS = {
 }
 
 
+DEPRECATION_ADVICE = {
+    "migrate-to-agy": N_("建议迁移到 Antigravity CLI：运行 agenthelm install --client agy 预览（确认后加 --apply）；已装在 Gemini 里的其他扩展可用官方的 agy plugin import gemini 导入（对 agenthelm 自身扩展的效果未确认）。"),
+}
+
+
 def driver_text(client: str | None, slot: str, table: dict) -> str | None:
     """The untranslated text a driver's message ``slot`` points at in ``table`` (None: no driver, no slot, or no such text)."""
     driver = client_registry.get(client or "")
@@ -1436,7 +1441,9 @@ def deprecation_note(client: str) -> str | None:
     driver = client_registry.get(client)
     if driver is None or client_registry.lifecycle(driver) != "deprecated":
         return None
-    return _("{0} 已弃用（厂商已用其他客户端取代它），不在默认客户端里；这里按你的点名处理。").format(display_name(client))
+    note = _("{0} 已不再维护：厂商已用其他客户端取代它，agenthelm 不再为它新增功能与修复，现有安装与更新照常可用；它不在默认客户端里，这里按你的点名处理。").format(display_name(client))
+    advice = driver_text(client, "deprecated_next", DEPRECATION_ADVICE)
+    return f"{note} {_(advice)}" if advice else note
 
 
 def unused_client_hints(env: Env, plugins: list[dict], ignored: list[str]) -> list[str]:

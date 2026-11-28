@@ -7,7 +7,7 @@
 1. **原则：按协议识别客户端，不按产品名新增支线。** 新增客户端等于新增一份声明（数据）加一份夹具；格式与分发类型的差异由**按格式、按分发类型命名**的适配器吸收，适配器代码里不出现客户端 id。
 2. **built-in 驱动改为数据文件**：`plugins/agent-pack/runtime/drivers/<id>.json`，注册表模块只做加载与校验。这使「新增客户端只加声明与夹具」可以按字面检验（§7）。
 3. **schema v2 增加六个协议维度**（§4）：检测探针与证据、分发步骤、内容协议（清单加伴随文件）、存储（技能、MCP、hooks、上下文）、MCP 格式适配、hook 协议（事件映射加输出格式）；另有生命周期与「不支持项」。
-4. **本版接入 Antigravity CLI（`agy`）与 Gemini CLI 作为验证**；官方文档称 Gemini CLI 已被 Antigravity CLI 取代，声明标 `lifecycle: deprecated`，支持范围收窄（§6）。两者都不进默认客户端集合。
+4. **本版接入 Antigravity CLI（`agy`）与 Gemini CLI 作为验证**；官方文档称 Gemini CLI 已被 Antigravity CLI 取代，声明标 `lifecycle: deprecated`（含义为「不再维护」：不再新增功能与修复，现有功能保持，并提示迁移到 `agy`），支持范围收窄（§6）。两者都不进默认客户端集合。
 5. **一次清零**：既有三个客户端的按名字分支全部迁到协议维度，守卫的白名单目标为 0，唯一例外是 `launcher.sh`（内容包来源文件，改动会触发模板变化，见 §9.3）。迁移分五批、同一批文件不并行（§8）。
 6. **Phase 3**：运行时查找已经是 XDG 优先（`launcher.sh`），缺口在三处：客户端私有缓存的硬编码、hook 与 MCP 命令经客户端注入变量启动、同级插件查找散在多处。本版统一为一个解析函数（§9）。
 7. **已实机核对**（agy 1.5.14、Gemini CLI 0.70.0，macOS，2026-11-22）：agy 插件落点、`plugin list --json`、`validate` 的行为、`hooks.json` 与 `mcp_config.json` 的识别条件、Gemini 的技能与扩展落点；**仍未验证**项集中列在 §12。
@@ -98,7 +98,7 @@
 - `interactive: trust-prompt` 的运行时行为：预览的步骤带 `interactive: trust-prompt` 与说明（会向你索取确认、工具不代答）；`--apply` 时命令的标准输入是用户终端（不捕获，不写入，不传 `--consent`），标准输出送到标准错误（`--output json` 的标准输出保持可解析），标准输入不是终端时**不启动命令**（步骤失败，说明需要交互式终端）。结果以读回的已装版本为准；命令非零退出按失败处理。**未确认**：用户拒绝确认时 Gemini 的退出码与输出、`extensions uninstall` 是否也要确认。
 - `update` = 先 `uninstall` 再 `install`（同一步骤，读回的「之前」是卸载前的版本）；在确认处拒绝时插件处于未安装状态，预览与文档都写明。这是 D-K10（agy）同类的取舍，对 Gemini 是**未验证**的。
 - `extensions-dir` 读取器：读 `<config_dir>/extensions/<插件>/<manifest>` 的 `version`（manifest 取自声明里 `role: manifest` 的伴随文件），符号链接记为开发安装（`dev: symlink`），只读，不写、不校验签名。
-- `deprecated` 的行为：`agenthelm clients` 的 JSON 里只有 Gemini 多一个 `lifecycle: deprecated` 字段（其他条目的输出逐字节不变），文本行末标「已弃用」；`--client` 对 `install`、`update`、`check`、`migrate` 接受 `gemini` 与 `all`（`all` 展开为所有可安装客户端，含已弃用的）；不带 `--client` 时 Gemini 不进入任何集合（即使 `~/.gemini` 存在）；点名使用时 `install` 与 `update` 的每个步骤带一条弃用说明。§4.1 原只写「在 `clients` 里显示，不改变其他行为」，弃用说明与 `all` 的展开是本批的解释，待维护者确认。
+- `deprecated` 的行为：`agenthelm clients` 的 JSON 里只有 Gemini 多一个 `lifecycle: deprecated` 字段（其他条目的输出逐字节不变），文本行末标「不再维护」；`--client` 对 `install`、`update`、`check`、`migrate` 接受 `gemini` 与 `all`（`all` 展开为所有可安装客户端，含已弃用的）；不带 `--client` 时 Gemini 不进入任何集合（即使 `~/.gemini` 存在）；点名使用时 `install` 与 `update` 在该客户端的第一个步骤带一条「不再维护」说明（每个客户端每次运行一次；Gemini 的说明含迁移建议 `agenthelm install --client agy` 与官方的 `agy plugin import gemini`，后者对 agenthelm 自身扩展的效果未确认）。§4.1 原只写「在 `clients` 里显示，不改变其他行为」，弃用说明与 `all` 的展开是本批的解释，待维护者确认。
 - 既有客户端的输出：在固定夹具上对 `install`、`update`、`check`、`clients`、`sync`、`doctor`、`inventory`、`dedupe`、`relocate`、`migrate`、`nudge` 的文本与 JSON（中英文）改前改后逐字节比较，差异只有 Gemini 一行或一项：`clients` 多一条；`inventory --client all` 多出 Gemini 对共享目录 `~/.agents/skills` 的条目与摘要行；各命令 `--help` 的 `--client` 取值列表多出 `gemini`（`install`、`update`、`check` 等还多出 `all`）。
 
 ### 2.4 一个会影响设计的对照
@@ -134,7 +134,7 @@
 
 - `schema_version`：2。读取 `schema_version: 1` 的声明时按 v1 子集处理，不报错。
 - `id`、`display`：同 v1。
-- `lifecycle`：`active`（默认）或 `deprecated`；`deprecated` 在 `agenthelm clients` 里显示，不改变其他行为。
+- `lifecycle`：`active`（默认）或 `deprecated`；`deprecated` 表示厂商已取代该客户端、agenthelm 不再维护它（不再新增功能与修复，现有行为不变）；在 `agenthelm clients` 里显示，并在点名使用时提示迁移。
 - `order`（可选，6.16.0）：0 到 999 的整数。注册表排序是 `(not default_set, order, id)`：默认集合在前，同组内声明了 `order` 的驱动按它排，没有声明的排在全部已声明者之后再按 id。`claude`、`codex`、`cursor`、`agy` 依次为 10、20、30、40，其余驱动不声明。只为让既有三家的次序与升级前一致（`agy` 字母序在 `claude` 之前）；代码里不出现客户端 id，只有内置驱动可以声明（用户级声明按既有规则不接受未列出的键）。
 - `capabilities`：布尔标志，见 §4.8。
 - `unsupported`：`[{feature, reason}]`，`feature` 取 §6 矩阵里的功能名。**写出「不支持」比静默忽略好**：对应命令遇到它时给出这条理由。
@@ -287,7 +287,7 @@
 
 | 功能（功能名） | agy | gemini |
 | --- | --- | --- |
-| 检测与能力显示（`clients`） | 支持 | 支持，标 `deprecated` |
+| 检测与能力显示（`clients`） | 支持 | 支持，标 `deprecated`（不再维护） |
 | `install`、`update`（`install-update`） | 支持（`plugin install <目录>`；`update` 为卸载后重装，因为没有 `plugin update`） | 支持，预览打印命令，`--apply` 把终端交给用户（D-K6） |
 | `inventory` 读（`inventory`） | 支持：`plugin list --json`（`cli`）加文件读取（`file`）；用户级技能目录 `undetermined`，不下结论 | 支持：技能目录与扩展目录，扩展目录只读 |
 | `relocate`、`dedupe`（`relocate`、`dedupe`） | 不支持：技能存储未确定，插件内容不可移动 | 支持：仅限技能目录（`dir` 存储），不处理扩展目录 |
