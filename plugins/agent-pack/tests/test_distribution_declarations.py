@@ -225,7 +225,8 @@ class BuiltinDeclarations(unittest.TestCase):
         tables = {"recovery": agenthelm.RECOVERY_HINTS, "applied_recovery": agenthelm.RECOVERY_HINTS,
                   "unchanged": agenthelm.UNCHANGED_REASONS, "unchanged_next": agenthelm.UNCHANGED_ADVICE,
                   "describe_update_source": agenthelm.STEP_TEXTS, "describe_update": agenthelm.STEP_TEXTS,
-                  "describe_dropin": agenthelm.STEP_TEXTS, "unavailable_next": agenthelm.STEP_TEXTS}
+                  "describe_dropin": agenthelm.STEP_TEXTS, "unavailable_next": agenthelm.STEP_TEXTS,
+                  "deprecated_next": agenthelm.DEPRECATION_ADVICE}
         self.assertEqual(set(tables), set(registry.MESSAGE_SLOTS))
         for driver in registry.BUILTIN:
             for slot, key in registry.distribution(driver).get("messages", {}).items():

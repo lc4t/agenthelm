@@ -44,7 +44,7 @@ SOURCES = ("marketplace", "bundle-dir")
 STEP_NAMES = ("add_source", "install", "update_source", "update", "uninstall", "disable", "verify")
 PLACEHOLDERS = ("cli", "plugin", "marketplace", "source_dir", "version", "slug")  # slug: design section 4.3 deviation
 MESSAGE_SLOTS = ("recovery", "applied_recovery", "unchanged", "unchanged_next", "describe_update_source",
-                 "describe_update", "describe_dropin", "unavailable_next")
+                 "describe_update", "describe_dropin", "unavailable_next", "deprecated_next")
 DISTRIBUTION_KEYS = {"type", "steps", "interactive", "source", "installed_state", "config_dir", "scope_flag",
                      "messages", "owned_dirs", "cli_locations"}
 PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
@@ -1048,7 +1048,7 @@ def render_text(data: dict) -> str:
         flags = [key for key, value in item["capabilities"].items() if value]
         lines.append("  " + _("{0}（{1}）：{2}；分发 {3}；能力 {4}").format(
             item["id"], item["display"], seen, item["distribution"], ", ".join(flags) or "-")
-            + (_("；已弃用（厂商已用其他客户端取代它）") if item.get("lifecycle") == "deprecated" else ""))
+            + (_("；不再维护（厂商已用其他客户端取代它）") if item.get("lifecycle") == "deprecated" else ""))
     for warning in data["warnings"]:
         lines.append(_("警告：忽略声明 {0}：{1}").format(warning["file"], warning["reason"]))
     return "\n".join(lines) + "\n"

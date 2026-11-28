@@ -19,6 +19,9 @@
     "source": "bundle-dir",
     "interactive": "trust-prompt",
     "installed_state": "extensions-dir",
+    "messages": {
+      "deprecated_next": "migrate-to-agy"
+    },
     "config_dir": {
       "path": "~/.gemini"
     },

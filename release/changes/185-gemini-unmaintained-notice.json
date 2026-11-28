@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "Gemini 的提示由「已弃用」改为「不再维护」：说明官方已用 Antigravity CLI 取代它、agenthelm 不再为它新增功能与修复、现有安装与更新照常可用，并给出迁移到 agy 的建议；仍每个客户端只出现一次，其他客户端的输出与 Gemini 的行为不变。",
+    "en": "The Gemini notice now says \"no longer maintained\" instead of \"deprecated\": the vendor has replaced it with Antigravity CLI, agenthelm adds no new features or fixes, existing installs and updates keep working, and a migration to agy is suggested. It still appears once per client; the output for other clients and Gemini's behaviour are unchanged."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "off",
+      "template_changes": [],
+      "contracts": []
+    },
+    {
+      "scope": "suite",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "off",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}
