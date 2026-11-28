@@ -2,6 +2,7 @@
   "schema_version": 2,
   "id": "agy",
   "display": "Antigravity",
+  "order": 40,
   "lifecycle": "active",
   "detect": {
     "executables": [
@@ -88,15 +89,21 @@
     "skills": [
       {
         "scope": "user",
+        "path": "~/.gemini/config/skills",
+        "format": "dir",
+        "status": "documented"
+      },
+      {
+        "scope": "user",
         "path": "~/.gemini/skills",
         "format": "dir",
-        "status": "undetermined"
+        "status": "documented"
       },
       {
         "scope": "user",
         "path": "~/.gemini/antigravity-cli/skills",
         "format": "dir",
-        "status": "undetermined"
+        "status": "documented"
       },
       {
         "scope": "project",
@@ -112,11 +119,18 @@
         "format": "json",
         "root_key": "mcpServers",
         "status": "observed"
+      },
+      {
+        "scope": "project",
+        "path": "<project>/.agents/mcp_config.json",
+        "format": "json",
+        "root_key": "mcpServers",
+        "status": "documented"
       }
     ]
   },
   "capabilities": {
-    "default_set": false,
+    "default_set": true,
     "read_only": false,
     "project_mcp_write": false,
     "legacy_cleanup": false,
@@ -171,11 +185,11 @@
     },
     {
       "feature": "relocate",
-      "reason": "the user-level Skills directory is undetermined and plugin content cannot be moved"
+      "reason": "plugin content cannot be moved, and the user-level Skills directories are documented but not yet verified on a real machine (the Antigravity App reads only some of them)"
     },
     {
       "feature": "dedupe",
-      "reason": "the user-level Skills directory is undetermined and plugin content cannot be moved"
+      "reason": "plugin content cannot be moved, and the user-level Skills directories are documented but not yet verified on a real machine (the Antigravity App reads only some of them)"
     },
     {
       "feature": "sync-skills-project",

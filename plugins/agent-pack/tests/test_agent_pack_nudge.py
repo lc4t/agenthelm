@@ -74,7 +74,7 @@ class NudgeTests(unittest.TestCase):
         config, warnings = nudge.merge_config({"pending_threshold": 3, "stale_days": 2, "stop_prompt": "off"},
                                               {"pending_threshold": 9, "stop_prompt": {"cursor": "always"}})
         self.assertEqual((config["pending_threshold"], config["stale_days"]), (9, 2))
-        self.assertEqual(config["stop_prompt"], {"claude": "off", "codex": "off", "cursor": "always"})
+        self.assertEqual(config["stop_prompt"], {"claude": "off", "codex": "off", "cursor": "always", "agy": "off"})
         self.assertEqual(warnings, [])
 
     def test_invalid_configuration_falls_back_and_is_reported(self) -> None:

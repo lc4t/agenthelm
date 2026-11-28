@@ -36,7 +36,7 @@ class DeclaredEventTests(unittest.TestCase):
         self.assertEqual(native["cursor"], {"session-start": "sessionStart", "prompt-submit": None, "stop": "stop"})
 
     def test_stop_prompt_defaults_come_from_the_declarations(self) -> None:
-        self.assertEqual(nudge.DEFAULTS["stop_prompt"], {"claude": "on-completion", "codex": "on-completion", "cursor": "off"})
+        self.assertEqual(nudge.DEFAULTS["stop_prompt"], {"claude": "on-completion", "codex": "on-completion", "cursor": "off", "agy": "off"})
 
     def test_every_adapter_name_is_implemented_and_nothing_else(self) -> None:
         self.assertEqual(set(nudge.ADAPTERS), set(registry.HOOK_OUTPUTS))

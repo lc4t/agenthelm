@@ -117,6 +117,10 @@ class Env:
     # The clients this run was told about with ``--client``: a client outside the default set is only asked (its command
     # line is only run) when it is named here.
     named_clients: frozenset = frozenset()
+    # Set by the commands that report or change install state (check, install, update, fix, doctor), never by a hook or any
+    # other silent path: a default-set client whose state is the output of its own command (``installed_state:
+    # cli-list-json``) may then be asked too. Without it only a client named with ``--client`` is.
+    read_default_cli_state: bool = False
 
     def child_environment(self) -> dict[str, str]:
         """Environment for client CLIs: they must see the same home this run inspects."""
@@ -500,8 +504,11 @@ def cli_plugin_list(env: Env, driver: dict) -> dict:
 
 def _installed_cli_list_json(env: Env, driver: dict, names: set[str]) -> list[dict]:
     """Layout ``cli-list-json``: what the client's own ``plugin list --json`` reports (``cli`` evidence). The program runs
-    only for a client the run named with ``--client``: a check of the default clients never starts it."""
-    if driver["id"] not in env.named_clients or "cli" not in driver["detect"]:
+    only for a client the run named with ``--client``, or for a default-set client when the command reports install state
+    (``env.read_default_cli_state``; a hook never sets it) and the client's program exists: an absent program starts nothing."""
+    asked = driver["id"] in env.named_clients or (
+        env.read_default_cli_state and driver["capabilities"]["default_set"] and bool(find_cli(env, driver["detect"]["executables"][0])))
+    if not asked or "cli" not in driver["detect"]:
         return []
     found: list[dict] = []
     sys.path.insert(0, str(RUNTIME_DIR))
@@ -3185,7 +3192,7 @@ def parser() -> argparse.ArgumentParser:
     inventory = sub.add_parser("inventory", help=_("只读：列出各客户端能看到的 Skill 与 MCP（存放位置、重复、description 字节数），输出带 schema_version 的稳定 JSON"))
     inventory.add_argument("--output", choices=("text", "json"), default="text")
     inventory.add_argument("--client", action="append", choices=(*sorted(client_registry.all_ids()), "all"),
-                           help=_("只看这个客户端（可重复）；默认 claude、codex、cursor；claude-desktop 须点名或用 all"))
+                           help=_("只看这个客户端（可重复）；默认 claude、codex、cursor、agy；claude-desktop 须点名或用 all"))
     inventory.add_argument("--type", choices=("skills", "mcp", "all"), default="all", help=_("只看 Skill 或 MCP；默认全部"))
     inventory.add_argument("--scope", choices=("project", "user", "all"), default="all", help=_("只看项目级或用户级；默认全部"))
     inventory.add_argument("--project", type=Path, default=None, help=_("项目目录；默认当前目录"))
@@ -3532,6 +3539,7 @@ def main(argv: list[str] | None = None) -> int:
     env = current_env(args.home)
     env.named_clients = frozenset(name for name in expand_clients(getattr(args, "client", None) or [])
                                   if name in client_registry.installable_ids())
+    env.read_default_cli_state = args.command in ("check", "install", "update", "fix", "doctor") and not getattr(args, "hook", False)
     home = env.home
     project = None
     if hasattr(args, "no_project") and not args.no_project:

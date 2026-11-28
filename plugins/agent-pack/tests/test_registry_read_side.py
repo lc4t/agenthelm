@@ -408,7 +408,7 @@ class ReadAdapterTests(Fixture):
         self.assertEqual(trust, [("codex", "project")])
         self.assertEqual({c: [s["root_key"] for s in registry.stores(c, "mcp")] for c in registry.all_ids()},
                          {"claude": ["mcpServers"] * 3, "codex": ["mcp_servers"] * 2, "cursor": ["mcpServers"] * 2,
-                          "agy": ["mcpServers"], "claude-desktop": ["mcpServers"], "gemini": []})
+                          "agy": ["mcpServers", "mcpServers"], "claude-desktop": ["mcpServers"], "gemini": []})
 
 
 class EmptyFileTests(Fixture):
@@ -460,7 +460,7 @@ class NativeMcpReadTests(Fixture):
         self.write(self.home / ".cursor/mcp.json", {"mcpServers": {"b": {"command": "y"}}})
         self.write(self.home / ".claude.json", {"mcpServers": {"c": {"command": "z"}}, "projects": {}})
         self.assertEqual({c: sorted(config._native_user_mcps(c, self.home)) for c in registry.default_ids()},
-                         {"claude": ["c"], "codex": ["a"], "cursor": ["b"]})
+                         {"claude": ["c"], "codex": ["a"], "cursor": ["b"], "agy": []})
         self.assertEqual(config._native_user_mcps("claude-desktop", self.home), {})  # no user-level file at a fixed path
         self.assertEqual(config._native_user_mcps("not-registered", self.home), {})
 
@@ -472,7 +472,7 @@ class NativeMcpReadTests(Fixture):
         self.write(self.home / ".cursor/mcp.json", "{")
         self.write(self.home / ".claude.json", {"mcpServers": []})
         self.assertEqual({c: config._native_user_mcps(c, self.home) for c in registry.default_ids()},
-                         {"claude": {}, "codex": {}, "cursor": {}})
+                         {"claude": {}, "codex": {}, "cursor": {}, "agy": {}})
 
 
 class DesktopTargetTests(Fixture):

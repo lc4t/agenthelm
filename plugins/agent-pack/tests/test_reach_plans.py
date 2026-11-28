@@ -51,12 +51,13 @@ class SkillPreviewTests(Reproduction):
         self.assertEqual(plan["status"], "ready", "D-R3: the loss is a warning, never a block")
         self.assertEqual(plan["blocked"], [])
         impact = plan["impact"]
-        self.assertEqual(impact["lost_clients"], ["claude"])
+        # agy (a default client since 6.16.0) reads only <project>/.agents/skills here, so retiring that copy loses it too
+        self.assertEqual(impact["lost_clients"], ["claude", "agy"])
         self.assertEqual(impact["clients"]["claude"]["verdict"], "lost")
         self.assertEqual(impact["clients"]["claude"]["reasons"], ["link-target-retired"])
         self.assertEqual(impact["dangling_after"], [f"<project>/.claude/skills/{PDF}"])
         self.assertEqual({c: row["verdict"] for c, row in impact["clients"].items() if c != "claude"},
-                         {"codex": "unchanged", "cursor": "unchanged"})
+                         {"codex": "unchanged", "cursor": "unchanged", "agy": "lost"})
         codes = [w["code"] for w in plan["warnings"]]
         self.assertIn("impact-lost-client", codes)
         self.assertIn("impact-dangling-link", codes)
@@ -107,7 +108,7 @@ class SkillPreviewTests(Reproduction):
         self.skill(self.home / ".claude" / "skills", PDF)   # Claude Code now has a user-level copy
         after = self.retire()["plan"]
         self.assertNotEqual(after["plan_digest"], digest)
-        self.assertEqual(after["impact"]["lost_clients"], [])
+        self.assertEqual(after["impact"]["lost_clients"], ["agy"])   # only agy, which has no user-level copy to fall back on
         self.assertEqual(after["impact"]["clients"]["claude"]["verdict"], "unchanged")
         before = self.snapshot()
         code, out, err = self.cli(self.codex_group(), "--keep", KEEP_SHARED, "--retire-others", "--output", "json", "--apply",
@@ -408,7 +409,9 @@ class BaselineTests(unittest.TestCase):
 
     def test_inventory_and_the_group_list_are_byte_identical(self) -> None:
         for lang in ("en", "zh"):
-            for args in (("inventory", "--output", "json"), ("inventory",), ("dedupe", "--list", "--output", "json"), ("dedupe", "--list")):
+            # 6.15.0 knew three default clients (a fourth joined the default set in 6.16.0): the inventory names those three
+            three = ("--client", "claude", "--client", "codex", "--client", "cursor")
+            for args in (("inventory", "--output", "json", *three), ("inventory", *three), ("dedupe", "--list", "--output", "json"), ("dedupe", "--list")):
                 old = self.run_tree(self.old, *args, lang=lang)
                 new = self.run_tree(RUNTIME, *args, lang=lang)
                 self.assertEqual(old[0], 0, args)

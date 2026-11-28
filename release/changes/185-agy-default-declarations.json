@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "Antigravity（agy）进入默认客户端集合，并按官方文档补全 agy 的技能与 MCP 读取位置；有 agy 的机器上 check、install、update、doctor 会运行它的只读命令 agy plugin list --json，没有 agy 的机器行为不变。",
+    "en": "Antigravity (agy) joins the default client set and its driver now declares the Skills and MCP locations from the official docs; on a machine with agy, check, install, update and doctor run its read-only agy plugin list --json, and a machine without agy behaves as before."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "minor",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "advisory",
+      "template_changes": [],
+      "contracts": []
+    },
+    {
+      "scope": "suite",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "off",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

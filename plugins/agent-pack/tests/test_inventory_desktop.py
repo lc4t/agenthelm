@@ -72,7 +72,7 @@ class DesktopTests(unittest.TestCase):
     def test_not_in_the_default_client_set(self) -> None:
         self.write_config(self.sample())
         default = inv.observe(self.home, self.project)
-        self.assertEqual(default["clients"], ["claude", "codex", "cursor"])
+        self.assertEqual(default["clients"], ["claude", "codex", "cursor", "agy"])
         self.assertNotIn("claude-desktop", default["summary"]["per_client"])
         self.assertEqual([item for item in default["mcps"] if item["client"] == "claude-desktop"], [])
         code, out, _err = self.inventory_cli("--output", "json")

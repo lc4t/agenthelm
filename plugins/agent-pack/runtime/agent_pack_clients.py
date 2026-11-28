@@ -52,7 +52,8 @@ STEP_ARG = re.compile(r"(?:[A-Za-z0-9._:=@/+-]|\{(?:" + "|".join(PLACEHOLDERS) +
 DECLARATION_KEYS = {"schema_version", "id", "display", "detect", "distribution", "stores", "capabilities"}
 MAX_DECLARATION_BYTES = 64 * 1024
 OPTIONAL_BUILTIN_KEYS = {"lifecycle", "precedence", "runtime_cache", "hooks", "unsupported", "sync", "mcp", "content",
-                         "compat_reads"}
+                         "compat_reads", "order"}
+ORDER_MAX = 999  # ``order`` is an integer from 0 to this; a driver without one sorts after every driver that has one
 HOOK_EVENTS = ("session-start", "prompt-submit", "stop")  # canonical event names (design section 4.7)
 # Output adapters by output format, never by client id; agent_pack_nudge.ADAPTERS implements exactly these.
 HOOK_OUTPUTS = ("hookSpecificOutput", "additional_context", "followup_message", "decision_block", "injectSteps",
@@ -442,6 +443,8 @@ def validate_builtin(data: Any, source: str) -> dict:
            "id must match ^[a-z][a-z0-9-]{0,31}$")
     _check(_is_text(data["display"]), source, "display must be a one-line string")
     _check(data.get("lifecycle", "active") in LIFECYCLES, source, f"lifecycle must be one of {', '.join(LIFECYCLES)}")
+    _check("order" not in data or (isinstance(data["order"], int) and not isinstance(data["order"], bool)
+                                   and 0 <= data["order"] <= ORDER_MAX), source, f"order must be an integer from 0 to {ORDER_MAX}")
     detect_part = data["detect"]
     _check(isinstance(detect_part, dict) and set(detect_part) <= {"executables", "dirs", "cli"}, source,
            "detect must be an object with executables / dirs (/ cli)")
@@ -503,10 +506,16 @@ def validate_builtin(data: Any, source: str) -> dict:
     return data
 
 
+def _sort_key(item: dict) -> tuple:
+    """The default set first; within a group the drivers that declare ``order`` by it, then the rest by id."""
+    return (not item["capabilities"]["default_set"], item.get("order", ORDER_MAX + 1), item["id"])
+
+
 def load_builtin(directory: Path | None = None) -> tuple[dict, ...]:
     """Load ``<directory>/*.json`` (default: the ``drivers`` directory shipped next to this file).
 
-    Order: the default set first, then the others, each group by id. A missing directory, no files, a file that is
+    Order: the default set first, then the others; inside a group by the optional ``order`` (drivers without one after those
+    with one), then by id. A missing directory, no files, a file that is
     not valid JSON, an invalid driver or a file whose name differs from its id raises ``DriverDataError``;
     there is no fallback."""
     folder = Path(directory) if directory is not None else DRIVERS_DIR
@@ -522,7 +531,7 @@ def load_builtin(directory: Path | None = None) -> tuple[dict, ...]:
         drivers.append(data)
     _check(bool(drivers), str(folder), "no driver files (*.json)")
     _check(len({item["id"] for item in drivers}) == len(drivers), str(folder), "duplicate driver ids")
-    return tuple(sorted(drivers, key=lambda item: (not item["capabilities"]["default_set"], item["id"])))
+    return tuple(sorted(drivers, key=_sort_key))
 
 
 def _load_all() -> tuple[dict, ...]:
@@ -537,7 +546,7 @@ def _load_all() -> tuple[dict, ...]:
     added = load_builtin(Path(extra))
     _check(not ({item["id"] for item in added} & {item["id"] for item in shipped}), extra,
            "a test driver may not reuse the id of a shipped driver")
-    return tuple(sorted((*shipped, *added), key=lambda item: (not item["capabilities"]["default_set"], item["id"])))
+    return tuple(sorted((*shipped, *added), key=_sort_key))
 
 
 BUILTIN: tuple[dict, ...] = _load_all()
