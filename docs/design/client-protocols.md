@@ -485,14 +485,14 @@ built-in 驱动从 `agent_pack_clients.py` 里的 Python 字面量移到 `runtim
 5. `.agent/skills`（单数）兼容读取、IDE 的旧目录 `~/.gemini/antigravity/skills/`、各级父目录的 `.agents/skills/`：官方文档有，声明与 `inventory` 都没有（未改；IDE 不在范围）。
 6. 工作区插件目录 `.agents/plugins/` 在官方文档里是 App 与 IDE 的页面内容，CLI 的章节没有列它；`sync-skills-project`、`sync-mcp-project` 因此继续标不支持（未改）。
 7. 全局 `~/.gemini/config/hooks.json` 与工作区 `.agents/hooks.json` 官方支持，agent-pack 的 hooks 随插件交付（插件根 `hooks.json`），不写这两处，`nudge install-hooks` 对 agy 仍是不适用（未改）。
-8. hooks 页面互相矛盾：文字说 CLI 的数据目录是 `~/.gemini/antigravity-cli`，同页的 CLI 载荷样例里 `transcriptPath` 却在 `~/.gemini/antigravity/brain/…`。声明不依赖该路径。
+8. hooks 页面互相矛盾：文字说 CLI 的数据目录是 `~/.gemini/antigravity-cli`，同页的载荷样例里 `transcriptPath` 却在 `~/.gemini/antigravity/brain/…`（实机载荷两者可区分，见 §15.7）。声明不依赖该路径。
 9. `agy plugin list --json` 样例的 `source` 为 `antigravity-plugins-official`，§2.2 实测本地目录安装为 `antigravity`；读取器不依赖该字段。
 10. 官方页面之外的文章（如博客）写的插件目录与官方文档不同，本次只读官方文档，不采信。
 
 ### 15.5 依赖 agy 实机验证的未确认项
 
 1. 经 `agy plugin install` 装入 `~/.gemini/config/plugins/` 的插件在 **App** 里是否出现、是否启用（文档只写了 App → CLI 的同步）。
-2. **App 是否实际执行**插件根目录 `hooks.json` 里的 `SessionStart`、`Stop`（官方页面写了「插件级 hooks」，没有写 App 的实际触发行为）；`injectSteps`、`decision` 输出是否被接受。
+2. `injectSteps`、`decision` 输出是否被接受（hook 的执行本身已实机观察，见 §15.7）；App 界面里的插件列表入口与 IDE 是否同样执行。
 3. App 是否读取工作区 `.agents/mcp_config.json`（MCP 页面在 App 的 UI 说明里提到该路径，行为未验证）；MCP 的 `${VAR}` 展开，沿用 §12。
 4. 项目级插件目录 `.agents/plugins/` 是否被 CLI 读取。
 5. `agy plugin list --json` 在真实机器上的耗时与无插件时的输出（§12 第 15 项仍未确认）；默认流程现在每次 `check`、`update` 都会运行它一次。
@@ -503,3 +503,13 @@ built-in 驱动从 `agent_pack_clients.py` 里的 Python 字面量移到 `runtim
 - `agenthelm clients`（text 与 json）：`agy` 行的能力由 `-` 变为 `default_set`（json 为 `default_set: true`），行序保持 `claude, codex, cursor, agy, …`。
 - `--client` 的帮助文案：默认客户端列出 `agy`。
 - `mcp_server` 工具 schema 的 `client` 枚举、`config ignore-client` 的可选值与 `ignored_clients` 的合法值、nudge 的 `stop_prompt` 默认表：多出 `agy`。
+
+### 15.7 hook 的实机探测（维护者 Mac，Antigravity CLI 1.5.19 的 `agy -p` 与 Antigravity App 的一次对话）
+
+证据等级：**实机观察**（各一次，不是回归测试）。
+
+- 插件级 `hooks.json` 的 `SessionStart` 与 `Stop` 在 CLI 与 App 都执行，App 无需重启；hook 命令的工作目录是**插件目录**（工作区在载荷的 `cwd`），所以随包的相对路径 `./runtime/agenthelm.py` 可解析；agenthelm 自己的 hook 在真实载荷下退出码为 0。
+- `/hooks` 只列 hook 类型，类型列表里**没有 `SessionStart`**，但它确实执行，因此不能用 `/hooks` 判断 `SessionStart`。插件的 `Stop` hook 显示为 `[agenthelm] agenthelm 1 hook (workspace) [on/off]`，来源标注 `(workspace)` 的含义未确认；每个 hook 有 on/off 开关，关掉后 nudge 不再执行。
+- 真实载荷比官方文档多的字段：`SessionStart` 含 `cwd`、`hookEventName`；`Stop` 另含 `continuationActive`、`executionNum`、`fullyIdle`、`terminationReason`、`error`。驱动的 `hooks.payload` 用 `workspacePaths` 与 `conversationId`，仍然有效，不改。
+- 载荷里 `artifactDirectoryPath` 的根可以区分来源：CLI 为 `~/.gemini/antigravity-cli/brain/<id>`，App 为 `~/.gemini/antigravity/brain/<id>`。不做代码。
+- 仍未验证：App 界面里的插件列表入口、IDE。
