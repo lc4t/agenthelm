@@ -57,9 +57,9 @@
       "to": "1.16.0",
       "change_kind": "code",
       "breaking": false,
-      "date": "2026-11-27",
-      "summary": "dedupe 与 relocate 的预览新增影响面（impact）：退役或迁移前先按各客户端读取的文件位置算出谁会失去、保留或改读哪一份，符号链接悬空与「其他机器上的该项目不再带有它」写成警告；只多信息，不改写入语义，状态仍为 ready。; inventory 与 dedupe 判断 MCP 目标：指纹相同但目标不同或无法确认的条目不再算重复，改列入 mcp_hints；每条 MCP 新增 target 与 target_class。; 已弃用的 Gemini 的弃用说明在一次 install / update 的输出里只出现一次（放在该客户端的第一个步骤），文字不变；其他客户端的输出不变。; Gemini 的驱动声明补上 nudge-install-hooks（hooks 随扩展交付，与支持矩阵一致），并新增守卫：矩阵标不支持或不适用的功能必须由驱动声明，驱动声明的不支持项矩阵里也要有。",
-      "summary_en": "dedupe and relocate previews gain an impact section: before retiring or moving a Skill or MCP entry they work out, from the file locations each client reads, who loses it, keeps it or reads a different copy; dangling symlinks and \"projects on other machines no longer carry it\" become warnings. Information only: writes are unchanged and the status stays ready.; inventory and dedupe now judge the MCP target: entries with the same fingerprint but a different or unconfirmed target are no longer duplicates and are listed in mcp_hints; every MCP entry gains target and target_class.; The deprecation note of the deprecated Gemini client appears once per install / update run (on the client's first step) with the same wording; the output for the other clients is unchanged.; The Gemini driver now declares nudge-install-hooks (hooks ship inside the extension, as the support matrix says), and a new guard reconciles the matrix with the drivers in both directions.",
+      "date": "2026-11-28",
+      "summary": "dedupe 与 relocate 的预览新增影响面（impact）：退役或迁移前先按各客户端读取的文件位置算出谁会失去、保留或改读哪一份，符号链接悬空与「其他机器上的该项目不再带有它」写成警告；只多信息，不改写入语义，状态仍为 ready。; inventory 与 dedupe 判断 MCP 目标：指纹相同但目标不同或无法确认的条目不再算重复，改列入 mcp_hints；每条 MCP 新增 target 与 target_class。; Antigravity（agy）进入默认客户端集合，并按官方文档补全 agy 的技能与 MCP 读取位置；有 agy 的机器上 check、install、update、doctor 会运行它的只读命令 agy plugin list --json，没有 agy 的机器行为不变。; 已弃用的 Gemini 的弃用说明在一次 install / update 的输出里只出现一次（放在该客户端的第一个步骤），文字不变；其他客户端的输出不变。; Gemini 的提示由「已弃用」改为「不再维护」：说明官方已用 Antigravity CLI 取代它、agenthelm 不再为它新增功能与修复、现有安装与更新照常可用，并给出迁移到 agy 的建议；仍每个客户端只出现一次，其他客户端的输出与 Gemini 的行为不变。; Gemini 的驱动声明补上 nudge-install-hooks（hooks 随扩展交付，与支持矩阵一致），并新增守卫：矩阵标不支持或不适用的功能必须由驱动声明，驱动声明的不支持项矩阵里也要有。",
+      "summary_en": "dedupe and relocate previews gain an impact section: before retiring or moving a Skill or MCP entry they work out, from the file locations each client reads, who loses it, keeps it or reads a different copy; dangling symlinks and \"projects on other machines no longer carry it\" become warnings. Information only: writes are unchanged and the status stays ready.; inventory and dedupe now judge the MCP target: entries with the same fingerprint but a different or unconfirmed target are no longer duplicates and are listed in mcp_hints; every MCP entry gains target and target_class.; Antigravity (agy) joins the default client set and its driver now declares the Skills and MCP locations from the official docs; on a machine with agy, check, install, update and doctor run its read-only agy plugin list --json, and a machine without agy behaves as before.; The deprecation note of the deprecated Gemini client appears once per install / update run (on the client's first step) with the same wording; the output for the other clients is unchanged.; The Gemini notice now says \"no longer maintained\" instead of \"deprecated\": the vendor has replaced it with Antigravity CLI, agenthelm adds no new features or fixes, existing installs and updates keep working, and a migration to agy is suggested. It still appears once per client; the output for other clients and Gemini's behaviour are unchanged.; The Gemini driver now declares nudge-install-hooks (hooks ship inside the extension, as the support matrix says), and a new guard reconciles the matrix with the drivers in both directions.",
       "declaration": 2,
       "actions": [],
       "user_action_required": [],
@@ -73,7 +73,7 @@
       "to": "1.14.0",
       "change_kind": "code",
       "breaking": false,
-      "date": "2026-11-27",
+      "date": "2026-11-28",
       "summary": "项目事项工具的写入调用超时时报告「写入结果未知」，与启动失败区分，不再当作没有写入。; 「技能与 MCP」菜单读取 inventory 的 target_class：指纹相同但目标不同的 MCP 不再列为「不同名 · 同指纹」重复组，mcp_hints 以一行信息显示在按重复看的末尾，不计入重复数。旧版 agent-pack 没有这两个键时分组与输出不变。",
       "summary_en": "A project item tool write that times out is reported as an unknown outcome, distinct from a failure to start, instead of being treated as not written.; The Skills & MCP menu reads target_class from the inventory: MCP entries with the same fingerprint but a different target no longer form a \"different names, same fingerprint\" duplicate group, and mcp_hints appear as one line at the end of the by-duplicate view without counting as duplicates. With an older agent-pack that lacks both keys, grouping and output are unchanged.",
       "declaration": 2,
@@ -84,7 +84,7 @@
       "default_for_existing": "on"
     }
   ],
-  "changelog": "## 2026-11-27 — agenthelm 6.16.0\n\n### agent-pack 1.16.0\n\n- dedupe 与 relocate 的预览新增影响面（impact）：退役或迁移前先按各客户端读取的文件位置算出谁会失去、保留或改读哪一份，符号链接悬空与「其他机器上的该项目不再带有它」写成警告；只多信息，不改写入语义，状态仍为 ready。\n- inventory 与 dedupe 判断 MCP 目标：指纹相同但目标不同或无法确认的条目不再算重复，改列入 mcp_hints；每条 MCP 新增 target 与 target_class。\n- 已弃用的 Gemini 的弃用说明在一次 install / update 的输出里只出现一次（放在该客户端的第一个步骤），文字不变；其他客户端的输出不变。\n- Gemini 的驱动声明补上 nudge-install-hooks（hooks 随扩展交付，与支持矩阵一致），并新增守卫：矩阵标不支持或不适用的功能必须由驱动声明，驱动声明的不支持项矩阵里也要有。\n\n### project-orchestrator 1.14.0\n\n- 项目事项工具的写入调用超时时报告「写入结果未知」，与启动失败区分，不再当作没有写入。\n- 「技能与 MCP」菜单读取 inventory 的 target_class：指纹相同但目标不同的 MCP 不再列为「不同名 · 同指纹」重复组，mcp_hints 以一行信息显示在按重复看的末尾，不计入重复数。旧版 agent-pack 没有这两个键时分组与输出不变。\n\n### suite 6.16.0\n\n- INSTALL.md 说明 agy plugin validate --strict 因 hooks/hooks.json 未被加载而返回 1 属预期，普通 validate 与 install 不受影响。\n- latest.json 只保留最近两个套件版本的完整迁移说明，更早的条目降为索引（不兼容条目保留一句摘要），全文仍在 release/migrations.json。\n",
+  "changelog": "## 2026-11-28 — agenthelm 6.16.0\n\n### agent-pack 1.16.0\n\n- dedupe 与 relocate 的预览新增影响面（impact）：退役或迁移前先按各客户端读取的文件位置算出谁会失去、保留或改读哪一份，符号链接悬空与「其他机器上的该项目不再带有它」写成警告；只多信息，不改写入语义，状态仍为 ready。\n- inventory 与 dedupe 判断 MCP 目标：指纹相同但目标不同或无法确认的条目不再算重复，改列入 mcp_hints；每条 MCP 新增 target 与 target_class。\n- Antigravity（agy）进入默认客户端集合，并按官方文档补全 agy 的技能与 MCP 读取位置；有 agy 的机器上 check、install、update、doctor 会运行它的只读命令 agy plugin list --json，没有 agy 的机器行为不变。\n- 已弃用的 Gemini 的弃用说明在一次 install / update 的输出里只出现一次（放在该客户端的第一个步骤），文字不变；其他客户端的输出不变。\n- Gemini 的提示由「已弃用」改为「不再维护」：说明官方已用 Antigravity CLI 取代它、agenthelm 不再为它新增功能与修复、现有安装与更新照常可用，并给出迁移到 agy 的建议；仍每个客户端只出现一次，其他客户端的输出与 Gemini 的行为不变。\n- Gemini 的驱动声明补上 nudge-install-hooks（hooks 随扩展交付，与支持矩阵一致），并新增守卫：矩阵标不支持或不适用的功能必须由驱动声明，驱动声明的不支持项矩阵里也要有。\n\n### project-orchestrator 1.14.0\n\n- 项目事项工具的写入调用超时时报告「写入结果未知」，与启动失败区分，不再当作没有写入。\n- 「技能与 MCP」菜单读取 inventory 的 target_class：指纹相同但目标不同的 MCP 不再列为「不同名 · 同指纹」重复组，mcp_hints 以一行信息显示在按重复看的末尾，不计入重复数。旧版 agent-pack 没有这两个键时分组与输出不变。\n\n### suite 6.16.0\n\n- Antigravity（agy）进入默认客户端集合，并按官方文档补全 agy 的技能与 MCP 读取位置；有 agy 的机器上 check、install、update、doctor 会运行它的只读命令 agy plugin list --json，没有 agy 的机器行为不变。\n- INSTALL.md 说明 agy plugin validate --strict 因 hooks/hooks.json 未被加载而返回 1 属预期，普通 validate 与 install 不受影响。\n- Gemini 的提示由「已弃用」改为「不再维护」：说明官方已用 Antigravity CLI 取代它、agenthelm 不再为它新增功能与修复、现有安装与更新照常可用，并给出迁移到 agy 的建议；仍每个客户端只出现一次，其他客户端的输出与 Gemini 的行为不变。\n- latest.json 只保留最近两个套件版本的完整迁移说明，更早的条目降为索引（不兼容条目保留一句摘要），全文仍在 release/migrations.json。\n",
   "explain": [
     {
       "fragment": "169-items-tool-write-timeout.json",
@@ -107,6 +107,16 @@
       "level": "patch"
     },
     {
+      "fragment": "185-agy-default-declarations.json",
+      "scope": "agent-pack",
+      "level": "minor"
+    },
+    {
+      "fragment": "185-agy-default-declarations.json",
+      "scope": "suite",
+      "level": "patch"
+    },
+    {
       "fragment": "185-agy-validate-strict-note.json",
       "scope": "suite",
       "level": "patch"
@@ -114,6 +124,16 @@
     {
       "fragment": "185-gemini-deprecation-once.json",
       "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "185-gemini-unmaintained-notice.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "185-gemini-unmaintained-notice.json",
+      "scope": "suite",
       "level": "patch"
     },
     {
@@ -129,7 +149,7 @@
   ],
   "removed": [],
   "overrides": {},
-  "date": "2026-11-27",
+  "date": "2026-11-28",
   "source_files": {
     ".gitattributes": {
       "sha256": "6bdb6a2e4d2638abda2816f5005d2e86c341add1563305d692f65e55a7b171db",
@@ -164,7 +184,7 @@
       "kind": "file"
     },
     "INSTALL.md": {
-      "sha256": "7f6157e751eb8a93975bc5306c3a86912a786a2da75f3b3046521ed404151b0b",
+      "sha256": "76bdd6188e80e7f962593bc25b30ab41cff2885dca56247f0e686e4dad02334f",
       "kind": "file"
     },
     "LICENSE": {
@@ -176,7 +196,7 @@
       "kind": "file"
     },
     "README.md": {
-      "sha256": "59adc5857269c040d4ccb9772319de3337bb43e3f200390ac210c76175021752",
+      "sha256": "ac2abbd980572130c266cd1567f9c78c986fe8bbcad4c1c520a75f662b914206",
       "kind": "file"
     },
     "archive/README.md": {
@@ -196,7 +216,7 @@
       "kind": "file"
     },
     "docs/design/client-protocols.md": {
-      "sha256": "c9419882a63f7e83d337816edc5f8713f33154ebf95beeea2c3845c2cd11daba",
+      "sha256": "1df67d25f4eb7f71c593861732fff47d10f9cbf21aec19efa1d261f64ab7ebf5",
       "kind": "file"
     },
     "docs/design/inventory-recommendations.md": {
@@ -364,7 +384,7 @@
       "kind": "file"
     },
     "plugins/agent-pack/runtime/agent_pack_clients.py": {
-      "sha256": "88227a051802190a5feb44178de7dcdd238f516e22b81a4cc64888b9bad247cf",
+      "sha256": "64a92b54b83693f2c87f2a2d7383af8a9c0adb01d66afe2c823ce9278d61e2e5",
       "kind": "file"
     },
     "plugins/agent-pack/runtime/agent_pack_config.py": {
@@ -432,7 +452,7 @@
       "kind": "file"
     },
     "plugins/agent-pack/runtime/agenthelm.py": {
-      "sha256": "2ced562520041fd56faa1db6456272665aa2f8a76e6373025005350c9d5db963",
+      "sha256": "fffbf6c6bf37f8bc8667c80fd72d652bafedfa74e016052a4ffe076e888fd74b",
       "kind": "file"
     },
     "plugins/agent-pack/runtime/agenthelm_runtime.py": {
@@ -440,7 +460,7 @@
       "kind": "file"
     },
     "plugins/agent-pack/runtime/drivers/agy.json": {
-      "sha256": "deb6ed71b81f5dad16ff7c1951fd1dd2ee2a57366648028c617afcc1a1134dbe",
+      "sha256": "5233aff9b20ecc6c6c68e8dc1f08095fde0f6ee8ec52c8d3b7899e3cb89a9212",
       "kind": "file"
     },
     "plugins/agent-pack/runtime/drivers/claude-desktop.json": {
@@ -448,19 +468,19 @@
       "kind": "file"
     },
     "plugins/agent-pack/runtime/drivers/claude.json": {
-      "sha256": "1657f50c02cc04347b68e16beed6814c8e9a24dfa783d4a131fda495a7b12d1a",
+      "sha256": "4af92b14a672fb9bcd0366b0531741d0c4f63bcade60519dfbfdd020c327d8b7",
       "kind": "file"
     },
     "plugins/agent-pack/runtime/drivers/codex.json": {
-      "sha256": "7ea9e34c92711bbb831d0a14963d379c51501c34935a19f0420d6fc53bcf81f0",
+      "sha256": "3bd4828212a0db3a939b4d2f7ee7cbbece474b47808cb520ee993aa378ad80fc",
       "kind": "file"
     },
     "plugins/agent-pack/runtime/drivers/cursor.json": {
-      "sha256": "fab3b7870a520b6239220ae46b14ed3e8eeed6a3832271d3be326f7c783900d4",
+      "sha256": "eae8da88bf49aa6a32c1e47d99b76844779b1b33dcb2a6cba56e9d6054c763c6",
       "kind": "file"
     },
     "plugins/agent-pack/runtime/drivers/gemini.json": {
-      "sha256": "3ad549abee2c99143deafbef21a9316070be3347048231a9932f584c101b0a73",
+      "sha256": "79654dc7ad2bbcff625bf924626f01aa000e5d3ce3ae8f3fde14ef3e19c479cd",
       "kind": "file"
     },
     "plugins/agent-pack/runtime/i18n_agent_pack.py": {
@@ -472,7 +492,7 @@
       "kind": "file"
     },
     "plugins/agent-pack/runtime/locale/en.json": {
-      "sha256": "2c90a744a8284c70fbeb212ca1b8ee3f5ffa2d7a91b1531ee7fc052233895b97",
+      "sha256": "fec393dacd71027a25eec955074c60777c33a8c1d404bd96bd8c244cdf5093b6",
       "kind": "file"
     },
     "plugins/agent-pack/runtime/mcp_env_launcher.py": {
@@ -572,7 +592,7 @@
       "kind": "file"
     },
     "plugins/agent-pack/tests/test_agent_pack_nudge.py": {
-      "sha256": "66987846b72d6ff82a63ca730a935238f998842c5496f23a966bf5598a9242e2",
+      "sha256": "337e9cbb8f3326db9014f272a9bac98d9e93cdd1dd509b539c6aae62ccffdfb3",
       "kind": "file"
     },
     "plugins/agent-pack/tests/test_agenthelm.py": {
@@ -620,7 +640,7 @@
       "kind": "file"
     },
     "plugins/agent-pack/tests/test_agenthelm_reporting.py": {
-      "sha256": "6b43db0895d67f4adfa6a7bb01574006604e2488ef80f5464e57511fadae05ff",
+      "sha256": "14b30c5a3256c64b54554a42dcc67b31863db04b1a6c263f3d591567c2a4c944",
       "kind": "file"
     },
     "plugins/agent-pack/tests/test_agenthelm_runtime.py": {
@@ -644,7 +664,7 @@
       "kind": "file"
     },
     "plugins/agent-pack/tests/test_agy_client.py": {
-      "sha256": "6f6d1878f32a1156f15b1f3507c315714f8ea450c39232eb103d46072c583112",
+      "sha256": "5c072c69101064b6c1664d9902bd5a25bdd31ad14c20c1bd14671a60db8f5a85",
       "kind": "file"
     },
     "plugins/agent-pack/tests/test_agy_hook_payload.py": {
@@ -664,7 +684,7 @@
       "kind": "file"
     },
     "plugins/agent-pack/tests/test_client_declaration_guards.py": {
-      "sha256": "824087d5287c55c6284d183333ca88cee182b7cf225efe854495dfaa8098498e",
+      "sha256": "c3e032096bbda4a556cc1a7ac911e9647c8e07fe3f6cab4cc5571ec60769d45c",
       "kind": "file"
     },
     "plugins/agent-pack/tests/test_client_declarations_selfcheck.py": {
@@ -672,7 +692,7 @@
       "kind": "file"
     },
     "plugins/agent-pack/tests/test_client_drivers.py": {
-      "sha256": "8765e820843c6f07739e5f6cda95e0dc243202e4dab74a6cd49d16a1707905cd",
+      "sha256": "8f3a6beae8c486eb1661199577d569d6b55b8d748d311e6d2ca6bb8bdd5459ed",
       "kind": "file"
     },
     "plugins/agent-pack/tests/test_client_protocol_guard.py": {
@@ -688,7 +708,7 @@
       "kind": "file"
     },
     "plugins/agent-pack/tests/test_distribution_declarations.py": {
-      "sha256": "517d3a523d77b6f2e36571df5f29da8a07b170742b5cf71ad1d6b9e20b4ddef5",
+      "sha256": "a9bcd9a05767fb3359a6945e51f3b0ddec63a2ecb8514a708668f1ad0b3de15d",
       "kind": "file"
     },
     "plugins/agent-pack/tests/test_distribution_regression.py": {
@@ -696,7 +716,7 @@
       "kind": "file"
     },
     "plugins/agent-pack/tests/test_gemini_client.py": {
-      "sha256": "f9027be9c940c6800df9cb970682cf5c9e14e1e23f8bea156d83209755bbf900",
+      "sha256": "68b23c8b8e2788448c9b6cc1d5c7a30594ff5ce7225cea58de70f9489f7db95d",
       "kind": "file"
     },
     "plugins/agent-pack/tests/test_hook_capability_clients.py": {
@@ -704,7 +724,7 @@
       "kind": "file"
     },
     "plugins/agent-pack/tests/test_hook_declarations.py": {
-      "sha256": "6a402ce919ca821ff847b329f3c6c9acbdab8b0287447305523aa2a5323835b9",
+      "sha256": "e413b180d7f26ac9f4d2d9fa6da2beed9a0732f73f69eb2c973c41eaf2e2038a",
       "kind": "file"
     },
     "plugins/agent-pack/tests/test_install_residuals.py": {
@@ -712,7 +732,7 @@
       "kind": "file"
     },
     "plugins/agent-pack/tests/test_inventory_desktop.py": {
-      "sha256": "44a79c626b4eff2a085d5248e5bccdfa825fb9bc48e7dcb6a67eae2b7c18c4bc",
+      "sha256": "faa0b03052dd802c3699e7ba034880901d2388e7e7b5da591a87b5a6109f4e06",
       "kind": "file"
     },
     "plugins/agent-pack/tests/test_inventory_observe.py": {
@@ -736,7 +756,7 @@
       "kind": "file"
     },
     "plugins/agent-pack/tests/test_mcp_target.py": {
-      "sha256": "dca7851b1730e6dee0e65f8a7d297716cacf09652e9605e7149e9f71cab2bc9b",
+      "sha256": "1661984d94fac534e5316a94e07fe5d6ec594b284ca7859ef08cd17337f4f7eb",
       "kind": "file"
     },
     "plugins/agent-pack/tests/test_native_package.py": {
@@ -772,11 +792,11 @@
       "kind": "file"
     },
     "plugins/agent-pack/tests/test_reach_plans.py": {
-      "sha256": "9fb1d20eda2dc38993134c52702344bff1048ec92561a090d6e945fb4dda3ed3",
+      "sha256": "01ede141bf0ad4e9e73da5bc97705927ac4ebcaf12c66f4afa19bc220cbb6a75",
       "kind": "file"
     },
     "plugins/agent-pack/tests/test_registry_read_side.py": {
-      "sha256": "d1b21486e14319ec07fb6e84353b963d0bc4dcfe6ebf598f1e95f4addb4c2d15",
+      "sha256": "de6b0030db2b62de062b9006f213b76229259fbd2d811ed443f2ab20c7d73886",
       "kind": "file"
     },
     "plugins/agent-pack/tests/test_relocate.py": {
