@@ -66,10 +66,11 @@ class Fixture(base.Base):
 
 
 class DeclarationTests(unittest.TestCase):
-    def test_the_driver_is_declared_data_outside_the_default_set(self) -> None:
+    def test_the_driver_is_declared_data_in_the_default_set(self) -> None:
         driver = registry.get("agy")
         self.assertEqual((driver["display"], driver["lifecycle"]), ("Antigravity", "active"))
-        self.assertNotIn("agy", registry.default_ids())
+        self.assertEqual(registry.default_ids(), ("claude", "codex", "cursor", "agy"))  # the declared ``order`` keeps the older three first
+        self.assertEqual(registry.get("agy")["order"], 40)
         self.assertIn("agy", registry.installable_ids())
         self.assertEqual(driver["detect"]["executables"], ["agy"])
         self.assertEqual(driver["detect"]["cli"], {"argv": ["plugin", "list", "--json"], "stream": "stdout", "parse": "json"})
@@ -82,14 +83,19 @@ class DeclarationTests(unittest.TestCase):
         driver = registry.get("agy")
         statuses = {(kind, store["scope"], store["path"]): store["status"]
                     for kind in ("skills", "mcp") for store in driver["stores"][kind]}
-        self.assertEqual(statuses, {("skills", "user", "~/.gemini/skills"): "undetermined",
-                                    ("skills", "user", "~/.gemini/antigravity-cli/skills"): "undetermined",
+        # official docs, read 2026-11-28 (antigravity.google/docs/skills, /mcp): the first user store is the one the App and
+        # the CLI share; the other two user directories are read by the CLI only
+        self.assertEqual(statuses, {("skills", "user", "~/.gemini/config/skills"): "documented",
+                                    ("skills", "user", "~/.gemini/skills"): "documented",
+                                    ("skills", "user", "~/.gemini/antigravity-cli/skills"): "documented",
                                     ("skills", "project", "<project>/.agents/skills"): "documented",
-                                    ("mcp", "user", "~/.gemini/config/mcp_config.json"): "observed"})
-        # an undetermined store is shown nowhere that reads or writes
-        self.assertEqual(registry.store_table("skills")["agy"], (("project", "<project>/.agents/skills"),))
-        self.assertNotIn(("agy", "user"), registry.primary_skill_stores())
-        self.assertNotIn(("agy", "user"), registry.skill_write_targets())
+                                    ("mcp", "user", "~/.gemini/config/mcp_config.json"): "observed",
+                                    ("mcp", "project", "<project>/.agents/mcp_config.json"): "documented"})
+        self.assertEqual(registry.store_table("skills")["agy"], (
+            ("user", "~/.gemini/config/skills"), ("user", "~/.gemini/skills"), ("user", "~/.gemini/antigravity-cli/skills"),
+            ("project", "<project>/.agents/skills")))
+        self.assertEqual(registry.primary_skill_stores()[("agy", "user")], "~/.gemini/config/skills")
+        self.assertNotIn(("agy", "user"), registry.skill_write_targets())  # no write target: plugin content is not moved
 
     def test_hook_and_mcp_declarations(self) -> None:
         self.assertEqual(registry.hook_event_name("agy", "session-start"), "SessionStart")
@@ -118,7 +124,7 @@ class DeclarationTests(unittest.TestCase):
             data = registry.report(Path("/nonexistent-home"), lambda name: None, lambda name: str(FIXTURE / "bin" / "agy"))
         row = next(item for item in data["clients"] if item["id"] == "agy")
         self.assertEqual((row["detected"], row["distribution"], row["install_supported"]), (True, "marketplace-cli", True))
-        self.assertFalse(row["capabilities"]["default_set"])
+        self.assertTrue(row["capabilities"]["default_set"])
         self.assertFalse(Path("/nonexistent/should-not-be-written").exists())
 
 
@@ -235,17 +241,56 @@ class InstallAndUpdateTests(Fixture):
         self.assertEqual(report["summary"]["by_client"], {"agy": {"behind": 1, "unavailable": 0, "total": 1}})
         self.assertIn("update --client agy", report["install_state"]["clients"]["agy"]["next_command"])
 
-    def test_without_naming_it_the_client_program_is_never_started(self) -> None:
-        self.install_old()
-        for args in (("check", "--no-project"), ("update", "--no-project", "--source", str(self.source)),
-                     ("install", "--source", str(self.source)), ("doctor",)):
-            self.run_cli(*args)
+    def main_quietly(self, *argv: str, stdin: str = "") -> int:
         import io
         from contextlib import redirect_stderr, redirect_stdout
-        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-            agenthelm.main(["inventory", "--home", str(self.home)])
-            agenthelm.main(["clients", "--home", str(self.home)])
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), mock.patch("sys.stdin", io.StringIO(stdin)):
+            return agenthelm.main(list(argv))
+
+    def test_the_commands_that_report_install_state_read_the_plugin_list_without_naming_the_client(self) -> None:
+        self.install_old()
+        _code, report = self.run_json("check", "--no-project")
+        item = next(entry for entry in report["plugins"] if entry["client"] == "agy")
+        self.assertEqual((item["plugin"], item["version"], item["status"]), ("agent-pack", "1.0.0", "behind"))
+        self.assertEqual(report["install_state"]["clients"]["agy"]["state"], "marketplace")
+        self.assertEqual(self.called(), ["plugin list --json"])
+
+    def test_install_update_and_doctor_also_read_it_once_per_run(self) -> None:
+        self.install_old()
+        for args in (("update", "--no-project", "--source", str(self.source)), ("install", "--source", str(self.source)), ("doctor",)):
+            before = len(self.called())
+            self.run_cli(*args)
+            self.assertIn("plugin list --json", self.called()[before:], args)
+            self.assertEqual([line for line in self.called()[before:] if not line.startswith("plugin list")], [], args)
+
+    def test_inventory_and_clients_start_nothing_unless_the_client_is_named(self) -> None:
+        self.install_old()
+        self.main_quietly("inventory", "--home", str(self.home))
+        self.main_quietly("clients", "--home", str(self.home))
         self.assertEqual(self.called(), [])
+
+    def test_a_session_hook_never_starts_the_client(self) -> None:
+        """The silent session-start paths (``check --hook``, ``nudge hook``) have a two-second budget and must not start a
+        third-party program for every session: the stub's argument log stays empty."""
+        self.install_old()
+        project = self.root / "hookproject"
+        project.mkdir()
+        self.main_quietly("check", "--hook", "--home", str(self.home), "--project", str(project), "--latest", str(self.latest_file))
+        self.main_quietly("check", "--hook", "--hook-format", "claude-hook", "--home", str(self.home), "--no-project",
+                          "--latest", str(self.latest_file))
+        payload = json.dumps({"workspacePaths": [str(project)], "conversationId": "c1"})
+        for event in ("session-start", "stop"):
+            self.main_quietly("nudge", "hook", "--client", "agy", "--event", event, stdin=payload)
+        self.assertEqual(self.called(), [])
+
+    def test_a_config_directory_without_the_program_starts_no_process(self) -> None:
+        (self.bin / "agy").unlink()
+        (self.home / ".gemini/config").mkdir(parents=True)
+        import agent_pack_probe
+        with mock.patch.object(agent_pack_probe.subprocess, "run", side_effect=AssertionError("a process was started")):
+            self.run_json("check", "--no-project")
+            self.run_cli("doctor")
+        self.assertIn("agy", [item["id"] for item in registry.report(self.home, lambda name: None, lambda name: None)["clients"] if item["detected"]])
 
     def test_the_text_output_names_the_client_and_the_command_to_run(self) -> None:
         self.install_old()
@@ -292,10 +337,19 @@ class CliEvidenceTests(Fixture):
         self.assertEqual(report["cli"]["agy"]["plugins"], [])
         self.assertTrue(all(m["store"] == "~/.gemini/config/mcp_config.json" for m in report["mcps"]))
 
-    def test_an_undetermined_skills_directory_is_not_read(self) -> None:
-        write(self.home / ".gemini/skills/guess/SKILL.md", "---\nname: guess\ndescription: x\n---\n")
+    def test_every_documented_user_skills_directory_is_read(self) -> None:
+        for directory in ("config/skills", "skills", "antigravity-cli/skills"):
+            write(self.home / ".gemini" / directory / "one" / "SKILL.md", "---\nname: one\ndescription: x\n---\n")
         report = self.inventory("--client", "agy", "--type", "skills")
-        self.assertEqual(report["skills"], [])
+        self.assertEqual(sorted(item["store"] for item in report["skills"]),
+                         ["~/.gemini/antigravity-cli/skills", "~/.gemini/config/skills", "~/.gemini/skills"])
+
+    def test_the_workspace_mcp_file_is_read(self) -> None:
+        write(self.home / ".gemini/config/mcp_config.json", {"mcpServers": {"alpha": {"command": "a"}}})
+        project = self.root / "workspace"
+        write(project / ".agents/mcp_config.json", {"mcpServers": {"beta": {"command": "b"}}})
+        report = self.inventory("--client", "agy", "--type", "mcp", "--project", str(project))
+        self.assertEqual(sorted((m["name"], m["scope"]) for m in report["mcps"]), [("alpha", "user"), ("beta", "project")])
 
     def test_a_failed_list_is_no_evidence(self) -> None:
         with mock.patch.dict(os.environ, {"AGY_STUB_LIST_FAIL": "1"}):
@@ -474,7 +528,7 @@ class OtherCommandTests(Fixture):
         self.assertIsNone(nudge.render("agy", "prompt-submit", context="x"))   # unsupported: no such hook
         self.assertIsNone(nudge.render("agy", "session-start"))
         self.assertIn("agy", nudge.HOOK_CLIENTS)
-        self.assertNotIn("agy", nudge.CLIENTS)
+        self.assertIn("agy", nudge.CLIENTS)   # a default client since 6.16.0
 
     def test_the_nudge_hook_accepts_the_client_and_a_user_can_set_its_stop_mode(self) -> None:
         import agent_pack_nudge as nudge
@@ -483,7 +537,7 @@ class OtherCommandTests(Fixture):
         config, warnings = nudge.merge_config(None, {"stop_prompt": {"agy": "always"}})
         self.assertEqual((config["stop_prompt"]["agy"], warnings), ("always", []))
         default, _w = nudge.merge_config(None, None)
-        self.assertNotIn("agy", default["stop_prompt"])   # the default modes stay those of the default clients
+        self.assertEqual(default["stop_prompt"]["agy"], "off")   # the declared default (``hooks.stop_prompt``)
 
 
 if __name__ == "__main__":

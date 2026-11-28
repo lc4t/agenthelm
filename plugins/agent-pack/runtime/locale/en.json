@@ -385,7 +385,7 @@
  "只用缓存的版本信息": "use cached version information only",
  "只用缓存，不联网": "use the cache only, no network",
  "只看 Skill 或 MCP；默认全部": "Only Skills or only MCP servers; default is both",
- "只看这个客户端（可重复）；默认 claude、codex、cursor；claude-desktop 须点名或用 all": "Only this client (repeatable); default is claude, codex and cursor; claude-desktop must be named or use all",
+ "只看这个客户端（可重复）；默认 claude、codex、cursor、agy；claude-desktop 须点名或用 all": "Only this client (repeatable); default is claude, codex, cursor and agy; claude-desktop must be named or use all",
  "只看项目级或用户级；默认全部": "Only project-level or only user-level entries; default is both",
  "只统计在本机同步过的项目（~/.claude/agent-pack/state），未同步过的项目看不到，也无法计入": "Only projects synced on this machine (~/.claude/agent-pack/state) are counted; projects never synced here are not visible and cannot be counted",
  "只要这个版本": "only this version",

@@ -73,7 +73,7 @@ class DeclarationTests(unittest.TestCase):
         self.assertNotIn("gemini", registry.default_ids())
         self.assertIn("gemini", registry.installable_ids())
         self.assertEqual(registry.deprecated_ids(), ("gemini",))
-        self.assertEqual(agenthelm.CLIENT_KEYS, ("claude", "codex", "cursor"))
+        self.assertEqual(agenthelm.CLIENT_KEYS, ("claude", "codex", "cursor", "agy"))
 
     def test_the_distribution_declares_a_trust_prompt_and_a_bundle_directory(self) -> None:
         driver = registry.get("gemini")

@@ -21,7 +21,7 @@
 - **守卫定义（D-K1）**：新增客户端等于声明加夹具，加上引用已有的格式适配器与分发类型。需要新格式或新分发类型时，允许新增按格式命名的适配器，但该 PR 里不得出现客户端 id 字面量。
 - **一次清零（D-K2）**：既有三家的名字分支全部迁到协议维度，不用棘轮渐进。
 - **launcher 例外（D-K3）**：`launcher.sh` 的第 4 级降级（客户端私有缓存）不改，守卫为这一个文件登记带理由的例外。本项在设计评审时可以推翻（代价见 §9.3）。
-- **默认集合（D-K4）**：`agy` 与 `gemini` 的 `default_set` 为 false，须 `--client agy`、`--client gemini` 或 `--client all`；现有用户升级后行为不变。
+- **默认集合（D-K4，6.16.0 修订）**：原决定是 `agy` 与 `gemini` 的 `default_set` 都为 false。维护者在 6.16.0 周期决定 **`agy` 进入默认集合**（`gemini` 仍不在，须 `--client gemini` 或 `--client all`）；变更与行为见 §15.3。
 - **支持范围（D-K5）**：见 §6。`sync` 写用户级技能与 MCP、agents-init 的 `agent_cli`、`nudge install-hooks` 对新客户端明确标「不支持」，不静默忽略。agy 的 MCP 与 Codex、Cursor 同等支持：`sync` 生成含 `mcp.json` 与 `mcp_config.json` 的可移植包，再由 `agy plugin install <目录>` 安装（§4.6）；用户级配置文件的落点与格式已实测（§2.2），项目级不支持（与 Codex、Cursor 相同）。
 - **Gemini 安装的信任交互（D-K6）**：预览只打印命令；`--apply` 运行 `gemini extensions install` 时把终端交给用户，工具不代答信任提示，也不向其标准输入写入应答。
 - **Windows（D-K7）**：沿用 `packages/cli/README.md` 的口径，运行时与启动器仅在 macOS 与 Linux 上验证；本版不改变这一范围（#82 的 D14 仍待拍板）。
@@ -135,13 +135,14 @@
 - `schema_version`：2。读取 `schema_version: 1` 的声明时按 v1 子集处理，不报错。
 - `id`、`display`：同 v1。
 - `lifecycle`：`active`（默认）或 `deprecated`；`deprecated` 在 `agenthelm clients` 里显示，不改变其他行为。
+- `order`（可选，6.16.0）：0 到 999 的整数。注册表排序是 `(not default_set, order, id)`：默认集合在前，同组内声明了 `order` 的驱动按它排，没有声明的排在全部已声明者之后再按 id。`claude`、`codex`、`cursor`、`agy` 依次为 10、20、30、40，其余驱动不声明。只为让既有三家的次序与升级前一致（`agy` 字母序在 `claude` 之前）；代码里不出现客户端 id，只有内置驱动可以声明（用户级声明按既有规则不接受未列出的键）。
 - `capabilities`：布尔标志，见 §4.8。
 - `unsupported`：`[{feature, reason}]`，`feature` 取 §6 矩阵里的功能名。**写出「不支持」比静默忽略好**：对应命令遇到它时给出这条理由。
 
 ### 4.2 检测
 
 - `detect.executables`、`detect.dirs`：同 v1（只查找，不运行）。
-- `detect.cli`（可选）：`{argv, stream, parse}`。`argv` 是固定的只读命令（如 `["plugin","list","--json"]`），`stream` 为 `stdout` 或 `stderr`，`parse` 为 `json` 或 `text`。用于取得 `cli` 级证据；**检测本身不运行它**，只有 inventory 与 doctor 在用户已请求时运行。
+- `detect.cli`（可选）：`{argv, stream, parse}`。`argv` 是固定的只读命令（如 `["plugin","list","--json"]`），`stream` 为 `stdout` 或 `stderr`，`parse` 为 `json` 或 `text`。用于取得 `cli` 级证据；**检测本身不运行它**，只有 inventory 与 doctor 在用户已请求时运行（6.16.0 修订见下一条与 §15.3）。
   - **批 B 已实现**：`agent_pack_clients.probe_problem` 校验声明（`argv` 为 1–16 个只含字母、数字与 `. _ : = @ / + -` 的参数，可执行文件取自 `detect.executables`，因此声明 `cli` 必须同时声明 `executables`）；`agent_pack_probe.run_probe(probe, executable, runner, timeout)` 是纯函数运行器，子进程函数由参数注入。默认运行器用列表形式、不经 shell、标准输入为空、有超时，只读不写。失败原因取 `invalid-probe`、`not-found`、`timeout`、`unreadable`、`nonzero-exit`、`too-large`（输出超过 1 MiB）、`unexpected-format`；失败的探针不构成任何证据。非零退出码按失败处理（假设：本版没有已知客户端在成功时返回非零，**未验证**）。用户级声明里的 `detect.cli` 与 `precedence` 一律拒绝。
   - **批 E 已接线**：`agy` 是第一个声明 `detect.cli` 的驱动。**检测（`clients`、检测默认集合）仍然不运行它。** 运行它的只有用户已点名该客户端的命令：`inventory --client agy`（或 `all`，且程序存在）把结果放进报告的 `cli` 键（每个客户端 `{evidence, ok, reason, plugins[]}`，`plugins[]` 含 `name enabled version path skills mcp_servers hooks`；程序不存在时不写 `cli`，没有噪音；读取失败时 `evidence: unknown`，不构成证据）；`agent-pack doctor --client agy` 写入 `clients.agy.cli`，并给出只读的提示（插件被停用、已装的 agent-pack 缺 `hooks.json` 或 `mcp_config.json`、`enable-agent-plugins-spec` 状态「未知」）；`check`、`install`、`update` 通过 `installed_state: cli-list-json` 的读取器运行同一条命令。提示都是 advisory，不改 `ok` 与退出码。
 - 证据等级沿用 inventory 的 `file / setting / cli / unknown`。agy 的插件清单用 `cli` 证据（`plugin list --json`），文件读取作为 `file` 证据对照。
@@ -438,3 +439,67 @@ built-in 驱动从 `agent_pack_clients.py` 里的 Python 字面量移到 `runtim
 - 伴随文件（companion file）：某客户端要求出现在插件根目录的额外文件，如 agy 的 `mcp_config.json` 与 `hooks.json`。
 - 棘轮（ratchet）：只允许下降、不允许回升的约束；本版守卫的白名单目标是 0，除一条登记的豁免。
 - `cli` 证据：由客户端命令输出得到的事实，区别于 `file`（读文件）与 `setting`（读设置）。
+
+## 15. 2026-11-28 官方文档核对（6.16.0，#185）
+
+读取日期均为 **2026-11-28**，读取方式为直接取页面全文（`antigravity.google` 的静态页，未执行任何 `agy` 命令）。官方页面互有出入时以 `antigravity.google/docs` 为准，出入处列在 §15.4。
+
+### 15.1 逐条事实
+
+1. **插件目录**（<https://antigravity.google/docs/plugins>）：全局 `~/.gemini/config/plugins/<名>/`，工作区 `.agents/plugins/`；App、CLI、IDE 共用同一全局目录（页面「Manual plugin installation」与「CLI filesystem location」）。页面注记写明「在 Antigravity App 里安装的插件会自动更新并显示在 CLI 的 Installed 标签里」。**反方向（经 `agy` 安装的插件在 App 里可见）页面没有明说**，只能由共用目录推断，列入未确认（§15.5）。`agy plugin list --json` 的样例键为 `name enabled version source path skills[] agents[]`，与 §2.2 实测一致（`source` 样例值是 `antigravity-plugins-official`，经本地目录安装的实测为 `antigravity`）。
+2. **技能**（<https://antigravity.google/docs/skills>）：
+   - App 读两处：工作区 `<workspace-root>/.agents/skills/`（并读各级父目录的 `.agents/skills/` 直到仓库根）与全局 `~/.gemini/config/skills/`。
+   - CLI 读：工作区 `.agents/skills/`、全局 `~/.gemini/config/skills/`（页面写明「与 App 共用」）、插件内 `~/.gemini/config/plugins/<插件>/skills/`，另外读 `~/.gemini/antigravity-cli/skills/` 与 `~/.gemini/skills/`，页面明说 **App 不读这两个**。
+   - IDE：`.agents/skills/` 与 `~/.gemini/config/skills/`，旧目录 `~/.gemini/antigravity/skills/` 也支持（IDE 不在本版范围，未声明）。
+   - 页面注记：默认 `.agents/skills`，仍兼容 `.agent/skills`（单数；未声明，见 §15.4）。
+3. **MCP**（<https://antigravity.google/docs/mcp>）：全局 `~/.gemini/config/mcp_config.json`，工作区 `<workspace>/.agents/mcp_config.json`；插件根目录的 `mcp_config.json` 也会加入。App 的「View raw config」指向同一组文件。工具模式缓存写在 App 数据目录（`~/.gemini/antigravity/mcp/`）或 CLI 数据目录（`~/.gemini/antigravity-cli/mcp/`），OAuth 令牌在 `~/.gemini/antigravity/mcp_oauth_tokens.json`；这些是运行时数据，不声明为存储。
+4. **hooks**（<https://antigravity.google/docs/hooks.md>）：全局 `~/.gemini/config/hooks.json`，工作区 `.agents/hooks.json`，插件级是插件根的 `hooks.json`（App 在 Customizations › Installed 里管理）。CLI 页面明说 `~/.gemini/antigravity-cli/settings.json` 里的 hooks **不加载**。数据目录：App `~/.gemini/antigravity`，CLI `~/.gemini/antigravity-cli`，IDE `~/.gemini/antigravity-ide`。事件载荷公共字段含 `conversationId`、`workspacePaths`，`SessionStart` 输出可带 `injectSteps`，与现有 `hooks` 声明一致。
+
+### 15.2 本版对声明的改动
+
+- `agy.json` 的用户级技能存储：新增主路径 `~/.gemini/config/skills`（`documented`，排第一，所以是 `inventory` 与 `relocate` 眼里的主路径）；`~/.gemini/skills`、`~/.gemini/antigravity-cli/skills` 由 `undetermined` 改为 `documented`。三者现在都被 `inventory` 读取。
+- 新增项目级 MCP 存储 `<project>/.agents/mcp_config.json`（`documented`，格式与全局文件相同，`root_key: mcpServers`），与现有 MCP 读取实现兼容（项目级 `json` 存储的做法与 Cursor 的 `<project>/.cursor/mcp.json` 相同，测试 `test_the_workspace_mcp_file_is_read` 固定）。`sync` 仍不写项目级（`sync-mcp-project` 不变）。
+- `relocate`、`dedupe` 的 `unsupported` 理由原文写「用户级技能目录未确定」，已不符合事实，改为「插件内容不可移动，用户级技能目录有文档但未在真实机器上验证（App 只读其中部分）」。两者仍不支持：agy 没有声明 `write_target`，这是本版没有动的行为。
+- **存储没有 `source_url` 字段**，不为此扩 schema；各路径的出处 URL 记在本节 §15.1。
+
+**已知限制（不扩 schema，只写文档）**：App 不读 `~/.gemini/skills` 与 `~/.gemini/antigravity-cli/skills`，而存储声明无法表达「只有 CLI 读」。`inventory` 把这两处的技能也列为 agy 可见，对 App 用户是过估；`unsupported` 也没有对应的功能名可借，所以只在这里与 `README.md`、`INSTALL.md` 说明。
+
+### 15.3 agy 进入默认集合
+
+- 决定：`agy.json` 的 `default_set` 为 true；`gemini` 不变。排序由 `order` 保持 `claude, codex, cursor, agy`（§4.1）。
+- 默认集合读取 `default_ids()` 的地方都会多出 agy：`check`、`install`、`update`、`inventory`、`doctor`、`config ignore-client` 的可选值与 `ignored_clients`、nudge 的 `stop_prompt` 默认表、`mcp_server` 工具的 `client` 枚举、`--client` 帮助文案。
+- 检测依据不变：`agy` 可执行文件存在，或 `~/.gemini/config` 目录存在（沿用 `detect`，没有扩大）。`clients` 的检测**仍不运行** `detect.cli`。
+- **对 §4.2「检测不运行 `detect.cli`」的修订**：`agy` 的安装状态来自 `agy plugin list --json`（`installed_state: cli-list-json`），原实现只在 `--client` 点名时运行；`agy` 进默认集合后，用桩实测：已装四个插件时默认 `check` 报「Not installed」，`install` 提示重装，还会建议 `ignore-client agy`。现在 `check`（不含 `--hook`）、`install`、`update`、`fix`、`doctor` 在 `agy` 可执行文件存在时也运行这条只读命令（官方文档把它列为只读命令；6.15.0 的事故是对叶子子命令 `--help`，与 `list` 无关）。约束：
+  - 只有 `~/.gemini/config` 目录而没有可执行文件时不运行，没有 `agy` 的机器不启动任何进程；
+  - **静默路径永不运行**：`check --hook`、`nudge hook` 与其他 hook 路径不设置 `Env.read_default_cli_state`，测试 `test_a_session_hook_never_starts_the_client` 用桩的 argv 日志固定；
+  - `clients` 与检测不运行；运行器沿用现有的超时、无标准输入、不经 shell，没有新增更长的超时。
+- 各命令对 agy：`check` 报安装状态与落后；`install`、`update` 走 §6 的 `plugin install`（更新为卸载后重装）；`inventory` 读技能与 MCP 文件，默认不运行 `plugin list`，需要时用 `--client agy`；`doctor` 同其他客户端，`clients.agy.cli` 与 advisory 仍只在 `--client agy` 时出现；`clients` 只列出。
+- 没有 `agy` 的机器上，除 §15.6 列出的有意差异外所有输出逐字不变（`release/verify/compare_runs.py` 对照，见 PR）。
+
+### 15.4 官方文档与现有实现的不一致点
+
+1. 原声明缺主路径 `~/.gemini/config/skills`（已补）。
+2. 原声明把两个 CLI 目录标 `undetermined`（已改 `documented`）。
+3. 原声明缺工作区 `.agents/mcp_config.json`（已补）。
+4. App 不读 `~/.gemini/skills` 与 `~/.gemini/antigravity-cli/skills`：声明无法表达（§15.2 已知限制，未改）。
+5. `.agent/skills`（单数）兼容读取、IDE 的旧目录 `~/.gemini/antigravity/skills/`、各级父目录的 `.agents/skills/`：官方文档有，声明与 `inventory` 都没有（未改；IDE 不在范围）。
+6. 工作区插件目录 `.agents/plugins/` 在官方文档里是 App 与 IDE 的页面内容，CLI 的章节没有列它；`sync-skills-project`、`sync-mcp-project` 因此继续标不支持（未改）。
+7. 全局 `~/.gemini/config/hooks.json` 与工作区 `.agents/hooks.json` 官方支持，agent-pack 的 hooks 随插件交付（插件根 `hooks.json`），不写这两处，`nudge install-hooks` 对 agy 仍是不适用（未改）。
+8. hooks 页面互相矛盾：文字说 CLI 的数据目录是 `~/.gemini/antigravity-cli`，同页的 CLI 载荷样例里 `transcriptPath` 却在 `~/.gemini/antigravity/brain/…`。声明不依赖该路径。
+9. `agy plugin list --json` 样例的 `source` 为 `antigravity-plugins-official`，§2.2 实测本地目录安装为 `antigravity`；读取器不依赖该字段。
+10. 官方页面之外的文章（如博客）写的插件目录与官方文档不同，本次只读官方文档，不采信。
+
+### 15.5 依赖 agy 实机验证的未确认项
+
+1. 经 `agy plugin install` 装入 `~/.gemini/config/plugins/` 的插件在 **App** 里是否出现、是否启用（文档只写了 App → CLI 的同步）。
+2. **App 是否实际执行**插件根目录 `hooks.json` 里的 `SessionStart`、`Stop`（官方页面写了「插件级 hooks」，没有写 App 的实际触发行为）；`injectSteps`、`decision` 输出是否被接受。
+3. App 是否读取工作区 `.agents/mcp_config.json`（MCP 页面在 App 的 UI 说明里提到该路径，行为未验证）；MCP 的 `${VAR}` 展开，沿用 §12。
+4. 项目级插件目录 `.agents/plugins/` 是否被 CLI 读取。
+5. `agy plugin list --json` 在真实机器上的耗时与无插件时的输出（§12 第 15 项仍未确认）；默认流程现在每次 `check`、`update` 都会运行它一次。
+6. 真实 `agy plugin install` 对同名已装插件的行为（§12 第 13 项）。
+
+### 15.6 有意的输出差异（无 `agy` 的机器上也会出现）
+
+- `agenthelm clients`（text 与 json）：`agy` 行的能力由 `-` 变为 `default_set`（json 为 `default_set: true`），行序保持 `claude, codex, cursor, agy, …`。
+- `--client` 的帮助文案：默认客户端列出 `agy`。
+- `mcp_server` 工具 schema 的 `client` 枚举、`config ignore-client` 的可选值与 `ignored_clients` 的合法值、nudge 的 `stop_prompt` 默认表：多出 `agy`。

@@ -36,12 +36,13 @@ def valid(**changes) -> dict:
 
 class RegistryTests(unittest.TestCase):
     def test_enumerations_keep_their_content_and_order(self) -> None:
-        self.assertEqual(registry.default_ids(), ("claude", "codex", "cursor"))
-        self.assertEqual(agenthelm.CLIENTS, ("claude", "codex", "cursor"))
-        self.assertEqual(agenthelm.CLIENT_KEYS, ("claude", "codex", "cursor"))
-        self.assertEqual(agenthelm.CLIENT_NAMES, {"claude": "Claude Code", "codex": "Codex", "cursor": "Cursor"})
-        self.assertEqual(nudge.CLIENTS, ("claude", "codex", "cursor"))
-        self.assertEqual(inv.CLIENTS, ("claude", "codex", "cursor"))
+        # 6.16.0: Antigravity joined the default set; the declared ``order`` keeps the older three first
+        self.assertEqual(registry.default_ids(), ("claude", "codex", "cursor", "agy"))
+        self.assertEqual(agenthelm.CLIENTS, ("claude", "codex", "cursor", "agy"))
+        self.assertEqual(agenthelm.CLIENT_KEYS, ("claude", "codex", "cursor", "agy"))
+        self.assertEqual(agenthelm.CLIENT_NAMES, {"claude": "Claude Code", "codex": "Codex", "cursor": "Cursor", "agy": "Antigravity"})
+        self.assertEqual(nudge.CLIENTS, ("claude", "codex", "cursor", "agy"))
+        self.assertEqual(inv.CLIENTS, ("claude", "codex", "cursor", "agy"))
         self.assertEqual(inv.ALL_CLIENTS, ("claude", "codex", "cursor", "agy", "claude-desktop", "gemini"))
         self.assertEqual(registry.installable_ids(), ("claude", "codex", "cursor", "agy", "gemini"))
 
@@ -73,6 +74,7 @@ class RegistryTests(unittest.TestCase):
             driver = json.loads(json.dumps(driver))
             driver["schema_version"] = 1  # the files declare 2 because they use write_target
             driver.pop("lifecycle", None)
+            driver.pop("order", None)  # added in 6.16.0 to keep the default set's order (see test_enumerations_keep_their_content_and_order)
             driver.pop("runtime_cache", None)  # added after 6.14.0 (#134 Phase 3)
             driver.pop("hooks", None)  # hook declarations added after 6.14.0 (#134 batch D1): see test_hook_declarations
             driver.pop("unsupported", None)
@@ -202,6 +204,19 @@ class BuiltinLoadingTests(unittest.TestCase):
         self.assertEqual([item["id"] for item in loaded], ["synthetic", "alpha"])  # default set first, then the rest
         self.assertEqual(loaded[0]["lifecycle"], "deprecated")
         self.assertEqual(registry.BUILTIN_IDS, ("claude", "codex", "cursor", "agy", "claude-desktop", "gemini"))  # module state untouched
+
+    def test_order_sorts_inside_a_group_and_a_driver_without_one_comes_last(self) -> None:
+        caps = {"default_set": True, "read_only": False, "project_mcp_write": False}
+        self.write("zeta.json", self.driver(id="zeta", display="Zeta", order=1, capabilities=caps))
+        self.write("alpha.json", self.driver(id="alpha", display="Alpha", capabilities=caps))
+        self.write("beta.json", self.driver(id="beta", display="Beta", order=2, capabilities=caps))
+        self.write("other.json", self.driver(id="other", display="Other", order=0, capabilities={**caps, "default_set": False}))
+        self.assertEqual([item["id"] for item in registry.load_builtin(self.folder)], ["zeta", "beta", "alpha", "other"])
+
+    def test_order_must_be_an_integer_from_0_to_999(self) -> None:
+        for value in (-1, 1000, 1.5, "1", True, None):
+            with self.subTest(value=value):
+                self.assertRejected("synthetic.json", self.driver(order=value), "order")
 
     def test_schema_version_one_and_two_are_accepted_and_nothing_else(self) -> None:
         for version in (1, 2):

@@ -326,7 +326,7 @@ class ClientSelectionTests(Base):
         _code, report = self.run_json("check", "--no-project", "--client", "claude")
         self.assertEqual({item["client"] for item in report["plugins"]}, {"claude"})
         self.assertTrue(report["summary"]["up_to_date"])
-        self.assertEqual(report["clients"]["excluded"], ["codex", "cursor"])
+        self.assertEqual(report["clients"]["excluded"], ["codex", "cursor", "agy"])
 
     def test_update_client_claude_runs_nothing_for_other_clients_and_exits_zero(self) -> None:
         self.three_clients()

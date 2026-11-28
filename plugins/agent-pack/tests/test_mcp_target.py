@@ -372,6 +372,10 @@ class SameNameTests(Base):
         self.assertNotIn("fingerprint-collision", [item["code"] for item in plan["warnings"]])
 
 
+# 6.15.0 knew three default clients; the default set has had a fourth since 6.16.0, so the comparison names the three
+THREE = ("--client", "claude", "--client", "codex", "--client", "cursor")
+
+
 class BaselineTests(Base):
     """A fixture without a collision: the inventory equals 6.15.0's once the two new keys are gone, byte for byte."""
 
@@ -395,7 +399,7 @@ class BaselineTests(Base):
     def test_inventory_and_dedupe_list_equal_the_6_15_0_output(self) -> None:
         self.fixture()
         old = OldRuntime.get(self)
-        for args in (("inventory", "--output", "json"), ("dedupe", "--list", "--output", "json")):
+        for args in (("inventory", "--output", "json", *THREE), ("dedupe", "--list", "--output", "json")):
             code_old, old_out = self.run_cli(old, *args)
             code_new, new_out = self.run_cli(RUNTIME, *args)
             self.assertEqual((code_old, code_new), (0, 0), (old_out, new_out))
@@ -403,8 +407,8 @@ class BaselineTests(Base):
                 self.assertEqual(self.strip(new_out), json.dumps(json.loads(old_out), indent=2, sort_keys=True))
             else:
                 self.assertEqual(new_out, old_out)
-        code_old, old_text = self.run_cli(old, "inventory")
-        code_new, new_text = self.run_cli(RUNTIME, "inventory")
+        code_old, old_text = self.run_cli(old, "inventory", *THREE)
+        code_new, new_text = self.run_cli(RUNTIME, "inventory", *THREE)
         self.assertEqual(new_text, old_text)
 
 

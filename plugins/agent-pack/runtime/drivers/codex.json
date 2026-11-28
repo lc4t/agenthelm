@@ -2,6 +2,7 @@
   "schema_version": 2,
   "id": "codex",
   "display": "Codex",
+  "order": 20,
   "detect": {
     "executables": [
       "codex"
