@@ -14,6 +14,16 @@
       "default_for_existing": "advisory",
       "template_changes": [],
       "contracts": []
+    },
+    {
+      "scope": "suite",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "off",
+      "template_changes": [],
+      "contracts": []
     }
   ],
   "suite": null
