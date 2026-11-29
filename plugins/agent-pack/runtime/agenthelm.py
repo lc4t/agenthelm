@@ -121,6 +121,19 @@ class Env:
     # other silent path: a default-set client whose state is the output of its own command (``installed_state:
     # cli-list-json``) may then be asked too. Without it only a client named with ``--client`` is.
     read_default_cli_state: bool = False
+    # The answer of each client's ``plugin list --json`` this run already asked for (client id -> ``agent_pack_probe`` result),
+    # so one run asks a client at most once; ``forget_cli_lists`` empties it when a step may have changed the client.
+    cli_list_cache: dict = field(default_factory=dict, repr=False, compare=False)
+    # Clients whose list could not be read in this run (client id -> one of ``agent_pack_probe.REASONS``): their install
+    # state is unknown, which is not the same as "no plugin installed". Filled by ``cached_plugin_list``; read by ``check``.
+    cli_read_failures: dict = field(default_factory=dict, repr=False, compare=False)
+
+    def forget_cli_lists(self, client: str | None = None) -> None:
+        """Drop the remembered lists of ``client`` (all of them when None): called after a step that may have changed what
+        a client reports."""
+        for name in ([client] if client else list(self.cli_list_cache)):
+            self.cli_list_cache.pop(name, None)
+            self.cli_read_failures.pop(name, None)
 
     def child_environment(self) -> dict[str, str]:
         """Environment for client CLIs: they must see the same home this run inspects."""
@@ -502,6 +515,21 @@ def cli_plugin_list(env: Env, driver: dict) -> dict:
     return agent_pack_probe.run_driver_probe(driver, env.home, env.variables)
 
 
+def cached_plugin_list(env: Env, driver: dict) -> dict:
+    """``cli_plugin_list`` once per client per run (``Env.cli_list_cache``); a list that could not be read is remembered in
+    ``Env.cli_read_failures`` with its reason. Only the install-state reader uses this: ``doctor`` and ``inventory`` probe
+    afresh, and the post-install check (``installed_entry``) is never cached."""
+    name = driver["id"]
+    if name not in env.cli_list_cache:
+        result = cli_plugin_list(env, driver)
+        env.cli_list_cache[name] = result
+        if result.get("ok"):
+            env.cli_read_failures.pop(name, None)
+        else:
+            env.cli_read_failures[name] = result.get("reason") or "unreadable"
+    return env.cli_list_cache[name]
+
+
 def _installed_cli_list_json(env: Env, driver: dict, names: set[str]) -> list[dict]:
     """Layout ``cli-list-json``: what the client's own ``plugin list --json`` reports (``cli`` evidence). The program runs
     only for a client the run named with ``--client``, or for a default-set client when the command reports install state
@@ -514,7 +542,7 @@ def _installed_cli_list_json(env: Env, driver: dict, names: set[str]) -> list[di
     sys.path.insert(0, str(RUNTIME_DIR))
     import agent_pack_probe  # noqa: PLC0415 - shipped next to this file
 
-    for item in agent_pack_probe.plugin_entries(cli_plugin_list(env, driver)):
+    for item in agent_pack_probe.plugin_entries(cached_plugin_list(env, driver)):
         if item["name"] not in names:
             continue
         entry = {"client": driver["id"], "plugin": item["name"], "version": str(item["version"]) if item.get("version") else None,
@@ -982,6 +1010,31 @@ def _advice(diag: dict, client: str) -> dict:
     return result
 
 
+# Why a client's own list could not be read: the words of ``agent_pack_probe.REASONS`` only. The program's own output (its
+# stderr may name an account) is never shown.
+READ_FAILURE_REASONS = {
+    "invalid-probe": N_("读取命令的声明无效"), "not-found": N_("找不到客户端命令"), "timeout": N_("命令超时"),
+    "unreadable": N_("命令无法运行"), "nonzero-exit": N_("命令以非零退出码结束"), "too-large": N_("命令输出过大"),
+    "unexpected-format": N_("命令输出不是预期的 JSON")}
+UNKNOWN_STATE_LABEL = N_("状态未知")
+
+
+def read_failure_text(reason: str) -> str:
+    return _(READ_FAILURE_REASONS[reason]) if reason in READ_FAILURE_REASONS else _("原因未知")
+
+
+def unreadable_diagnosis(client: str, reason: str) -> dict:
+    """The install-state entry of a client whose own plugin list could not be read: unknown, not "nothing installed". It
+    names no next command, so nothing in it suggests installing or removing a plugin. ``state`` is None on purpose: it is
+    none of ``INSTALL_STATES``."""
+    return {"client": client, "state": None, "base_state": None, "sub_status": None, "installed": [], "missing": [],
+            "installs": [], "conflicts": [], "market_conflict": None, "untouched": [], "market_pin": None,
+            "read_failure": {"reason": reason},
+            "summary": _("{0} 的安装状态读取失败（{1}），状态未知；这次没有据此判断是否已装 agenthelm 插件。").format(
+                display_name(client), read_failure_text(reason)),
+            "next_command": None, "modifies_note": "", "recovery": None}
+
+
 def install_state(env: Env, latest: dict, findings: list[dict], others: list[dict], declared: list[dict],
                   clients: list[str]) -> dict:
     """Per selected client: none / partial / marketplace(current|behind|ahead) / dev / legacy / mixed / market-conflict."""
@@ -999,6 +1052,9 @@ def install_state(env: Env, latest: dict, findings: list[dict], others: list[dic
         # A legacy entry belongs to the client its path says (same rule as the summary count); unknown owner: both.
         scoped = [item for item in findings
                   if item["client"] != "legacy" or legacy_owner(env, item) in {client, None}]
+        if client in env.cli_read_failures:  # its own list was unreadable: nothing is known, whatever the other evidence says
+            result["clients"][client] = unreadable_diagnosis(client, env.cli_read_failures[client])
+            continue
         result["clients"][client] = diagnose_client(client, latest, scoped, others,
                                                     conflict if client_registry.supports(client, "market_pin") else None,
                                                     pin if client_registry.supports(client, "market_pin") else None)
@@ -1454,7 +1510,7 @@ def unused_client_hints(env: Env, plugins: list[dict], ignored: list[str]) -> li
         return []
     hints = []
     for name in detected:
-        if name in ignored:
+        if name in ignored or name in env.cli_read_failures:  # an unreadable list says nothing about use
             continue
         mine = [item for item in plugins if item["client"] == name]
         if not mine or all(item["status"] == "behind" for item in mine):
@@ -1625,11 +1681,14 @@ def run_check(env: Env, project: Path | None, *, latest_source: str | None = Non
             "opinion_updates": len(opinion_updates),
             "legacy_installs": len(legacy),
             "legacy_other_clients": legacy_unattributed,
-            "install_states": {name: item["state"] for name, item in state["clients"].items()},
+            "install_states": {name: item["state"] for name, item in state["clients"].items() if "read_failure" not in item},
             "up_to_date": not (behind or content_updates or content_errors or opinion_updates or legacy or scaffold_required
                                or local_attention),
         },
     }
+    unread = {name: item["read_failure"]["reason"] for name, item in state["clients"].items() if "read_failure" in item}
+    if unread:  # only when a client's list could not be read, so every other report keeps its exact shape
+        report["summary"]["install_state_unknown"] = unread
     if opinion_migrate:  # advisory: not in summary, not in up_to_date, absent when silent so existing output is unchanged
         report["opinion_migrate"] = opinion_migrate
     tidy = inventory_hint(env, project, selection["active"]) if migrate_hint and not hook_mode else None  # explicit check only
@@ -1839,7 +1898,7 @@ def render_install_state(state: dict) -> list[str]:
         return []
     lines = [_("安装状态：")]
     for name, diag in clients.items():
-        label = _(STATE_LABELS[diag["state"]])
+        label = _(UNKNOWN_STATE_LABEL) if "read_failure" in diag else _(STATE_LABELS[diag["state"]])
         if diag["state"] == "marketplace" and diag.get("sub_status"):
             label += "·" + {"current": _("最新"), "behind": _("落后"), "ahead": _("高于云端"), "unknown": _("版本未知")}[diag["sub_status"]]
         lines.append(f"  [{display_name(name)}·{label}] {diag['summary']}")
@@ -2801,6 +2860,8 @@ def execute_steps(steps: list[Step], *, apply: bool, recovery_root: Path | None,
                             record["reason"], record["next"] = known
             else:
                 record["status"] = "preview"
+            if apply and env:
+                env.forget_cli_lists(step.client)  # the step may have changed what the client reports: read it again
             if apply and env and step.verify and record["status"] == "applied":
                 verify_step(step, record, before, installed_versions(env, step.client, step.verify, step.scope))
         results.append(record)

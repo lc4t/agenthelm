@@ -513,3 +513,15 @@ built-in 驱动从 `agent_pack_clients.py` 里的 Python 字面量移到 `runtim
 - 真实载荷比官方文档多的字段：`SessionStart` 含 `cwd`、`hookEventName`；`Stop` 另含 `continuationActive`、`executionNum`、`fullyIdle`、`terminationReason`、`error`。驱动的 `hooks.payload` 用 `workspacePaths` 与 `conversationId`，仍然有效，不改。
 - 载荷里 `artifactDirectoryPath` 的根可以区分来源：CLI 为 `~/.gemini/antigravity-cli/brain/<id>`，App 为 `~/.gemini/antigravity/brain/<id>`。不做代码。
 - 仍未验证：App 界面里的插件列表入口、IDE。
+
+### 15.8 `plugin list --json` 结果的缓存与读取失败的表示（#185）
+
+真机上 `agy plugin list --json` 每次约 5 秒，6.16.0-rc.2 里同一次运行会重复调用（桩实测：带 agents-init 内容的项目里 `check` 3 次，`update` 预览 4 次；真机另有 `install` 预览 3 次、`update` 预览 6 次）。重复来自 `installed_plugins` 每次调用都重新运行读取器，调用点有 `run_check`、`content_companion`、`scaffold_module`、`locate`、`untouched_steps`、`installed_versions` 等。
+
+- **缓存**：`Env.cli_list_cache`（客户端 id → `agent_pack_probe` 结果）。`cached_plugin_list` 只供 `cli-list-json` 读取器使用：同一进程里同一客户端只运行一次，成功与失败的结果都记住（失败的命令不重试）。缓存在 `Env` 上，没有模块全局；命名客户端（`--client agy`）与默认集合走同一份。
+- **失效**：`execute_steps` 在 `--apply` 下每个实际运行的步骤之后调用 `Env.forget_cli_lists(step.client)`（步骤没有客户端时清空全部），所以 `installed_versions` 的「之后」读到新状态；「之前」沿用预览时的读取（此前没有步骤运行过）。安装后核对用的 `installed_entry` 不缓存，`doctor` 的 `_cli_doctor` 与 `inventory` 的探测保持原样，仍各自运行命令。预览（不带 `--apply`）的命令对 agy 最多一次；`check --hook` 与 `nudge hook` 仍为零次。
+- **读取失败**：`installed_plugins` 的返回值契约不变（失败仍是该客户端无条目）。失败的客户端与原因记在 `Env.cli_read_failures`（原因取 `agent_pack_probe.REASONS` 的词，不含命令的 stderr 原文，那里可能有账号信息）。`check` 据此把该客户端的 `install_state.clients.<id>` 换成「状态未知」条目：
+  - json：条目含 `read_failure: {"reason": <原因词>}`，`state` 与 `base_state` 为 `null`（不是 `INSTALL_STATES` 的取值，没有新增取值），`next_command` 为 `null`；`summary.install_states` 不含该客户端；`summary.install_state_unknown` 为 `{客户端: 原因词}`，只在有失败时出现，成功路径的 json 与 text 逐字不变；
+  - text：`[Antigravity·状态未知] …（读取失败：原因）`，不显示「未安装」，没有「下一步」；
+  - 不进入「可更新」「建议安装」「看起来没在用」的判断，也不改变 `up_to_date` 与退出码（与读取失败前的行为一致：该客户端没有条目，从不计入）。
+- **未确认**：`install` 与 `update` 预览在读取失败时仍按「没有读到安装记录」规划步骤（本次不改）；agy 对「没有任何插件」输出的形状（`[]` 以外）未实测，非数组的 JSON 对象目前仍当作空列表。
