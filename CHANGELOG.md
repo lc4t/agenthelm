@@ -1,13 +1,14 @@
 # 更新记录
 
 <!-- release-plan:start -->
-## 2026-11-28 — agenthelm 6.16.0
+## 2026-11-29 — agenthelm 6.16.0
 
 ### agent-pack 1.16.0
 
 - dedupe 与 relocate 的预览新增影响面（impact）：退役或迁移前先按各客户端读取的文件位置算出谁会失去、保留或改读哪一份，符号链接悬空与「其他机器上的该项目不再带有它」写成警告；只多信息，不改写入语义，状态仍为 ready。
 - inventory 与 dedupe 判断 MCP 目标：指纹相同但目标不同或无法确认的条目不再算重复，改列入 mcp_hints；每条 MCP 新增 target 与 target_class。
 - Antigravity（agy）进入默认客户端集合，并按官方文档补全 agy 的技能与 MCP 读取位置；有 agy 的机器上 check、install、update、doctor 会运行它的只读命令 agy plugin list --json，没有 agy 的机器行为不变。
+- 同一次运行里 Antigravity（agy）的 agy plugin list --json 只读取一次（--apply 的步骤之后重新读取），check、install、update 在装有 agy 的机器上不再重复等待；读取失败（未登录、需要认证、输出不是 JSON）时 check 显示「状态未知」及原因词，不再显示「未安装」，也不据此建议安装。
 - 已弃用的 Gemini 的弃用说明在一次 install / update 的输出里只出现一次（放在该客户端的第一个步骤），文字不变；其他客户端的输出不变。
 - Gemini 的提示由「已弃用」改为「不再维护」：说明官方已用 Antigravity CLI 取代它、agenthelm 不再为它新增功能与修复、现有安装与更新照常可用，并给出迁移到 agy 的建议；仍每个客户端只出现一次，其他客户端的输出与 Gemini 的行为不变。
 - Gemini 的驱动声明补上 nudge-install-hooks（hooks 随扩展交付，与支持矩阵一致），并新增守卫：矩阵标不支持或不适用的功能必须由驱动声明，驱动声明的不支持项矩阵里也要有。
