@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "同一次运行里 Antigravity（agy）的 agy plugin list --json 只读取一次（--apply 的步骤之后重新读取），check、install、update 在装有 agy 的机器上不再重复等待；读取失败（未登录、需要认证、输出不是 JSON）时 check 显示「状态未知」及原因词，不再显示「未安装」，也不据此建议安装。",
+    "en": "Within one run, Antigravity's agy plugin list --json is read once (and again after a step under --apply), so check, install and update no longer wait repeatedly on a machine with agy; when the read fails (not signed in, authentication needed, output that is not JSON), check shows \"state unknown\" with the reason instead of \"not installed\" and suggests no install."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}
