@@ -1,7 +1,6 @@
 # 更新记录
 
-<!-- release-plan:start -->
-## 2026-11-29 — agenthelm 6.16.0
+## 2026-11-30 — agenthelm 6.16.0
 
 ### agent-pack 1.16.0
 
@@ -24,7 +23,6 @@
 - INSTALL.md 说明 agy plugin validate --strict 因 hooks/hooks.json 未被加载而返回 1 属预期，普通 validate 与 install 不受影响。
 - Gemini 的提示由「已弃用」改为「不再维护」：说明官方已用 Antigravity CLI 取代它、agenthelm 不再为它新增功能与修复、现有安装与更新照常可用，并给出迁移到 agy 的建议；仍每个客户端只出现一次，其他客户端的输出与 Gemini 的行为不变。
 - latest.json 只保留最近两个套件版本的完整迁移说明，更早的条目降为索引（不兼容条目保留一句摘要），全文仍在 release/migrations.json。
-<!-- release-plan:end -->
 
 
 ## 2026-11-24 — agenthelm 6.15.0
