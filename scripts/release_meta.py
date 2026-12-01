@@ -315,6 +315,8 @@ def locale_problems() -> list[str]:
     """Each runtime English catalog is present and a non-empty JSON object (a package without it would print Chinese)."""
     problems = []
     for relative in LOCALE_CATALOGS:
+        if not (ROOT / "plugins" / relative.split("/")[1] / "plugin.json").is_file():
+            continue  # a tree without that plugin has nothing to ship
         path = ROOT / relative
         try:
             catalog = json.loads(path.read_text(encoding="utf-8"))

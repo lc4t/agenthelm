@@ -19,6 +19,8 @@ class LocaleGateTests(unittest.TestCase):
         for relative in release_meta.LOCALE_CATALOGS:
             (root / relative).parent.mkdir(parents=True)
             shutil.copy(ROOT / relative, root / relative)
+            plugin = Path("plugins") / relative.split("/")[1] / "plugin.json"
+            (root / plugin).write_text("{}", encoding="utf-8")
 
     def problems(self, root: Path) -> list[str]:
         with mock.patch.object(release_meta, "ROOT", root):
@@ -38,6 +40,10 @@ class LocaleGateTests(unittest.TestCase):
                 self.assertEqual(self.problems(root), [])
                 (root / relative).unlink()
                 self.assertEqual(self.problems(root), [f"{relative}: missing or not valid JSON"])
+
+    def test_a_tree_without_the_plugins_has_nothing_to_ship(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            self.assertEqual(self.problems(Path(temporary)), [])
 
     def test_an_empty_or_malformed_catalog_fails_the_gate(self) -> None:
         relative = release_meta.LOCALE_CATALOGS[0]
