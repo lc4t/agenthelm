@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "发布元数据门禁新增检查：四份运行时英文译文目录（locale/en.json）必须存在且为非空 JSON 对象。",
+    "en": "The release metadata gate now requires the four runtime English catalogs (locale/en.json) to exist as non-empty JSON objects."
+  },
+  "changes": [
+    {
+      "scope": "suite",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

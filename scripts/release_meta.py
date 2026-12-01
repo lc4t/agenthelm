@@ -55,6 +55,13 @@ OWNER = {"name": "lc4t"}
 DESCRIPTION = "Cross-agent project management plugins: project contract, lifecycle, extension capabilities and behavior rules."
 # Installing agents-init alone must bring its companions (Claude Code installs
 # marketplace-entry dependencies; other clients ignore the field).
+# English catalogs the runtime loads; they must exist in every checkout that is released (#24).
+LOCALE_CATALOGS = (
+    "plugins/agent-pack/runtime/locale/en.json",
+    "plugins/opinion-manager/runtime/locale/en.json",
+    "plugins/project-orchestrator/runtime/locale/en.json",
+    "plugins/agents-init/skills/agents-init/scripts/locale/en.json",
+)
 DEPENDENCIES = {"agents-init": ["project-orchestrator", "agent-pack", "opinion-manager"]}
 BARE_PLUGIN_ROOT = re.compile(r"\$\{PLUGIN_ROOT\}")
 CHANGE_KINDS = {"code", "content", "both"}
@@ -301,7 +308,22 @@ def consistency_problems(plugins: list[dict], check_latest: bool = True) -> list
     cli = read_json(ROOT / CLI_PACKAGE)["version"]
     if cli != suite:
         problems.append(f"{CLI_PACKAGE} version {cli} must equal the release version {suite}")
-    return problems + migration_problems(plugins) + (latest_window_problems() if check_latest else [])
+    return problems + locale_problems() + migration_problems(plugins) + (latest_window_problems() if check_latest else [])
+
+
+def locale_problems() -> list[str]:
+    """Each runtime English catalog is present and a non-empty JSON object (a package without it would print Chinese)."""
+    problems = []
+    for relative in LOCALE_CATALOGS:
+        path = ROOT / relative
+        try:
+            catalog = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            problems.append(f"{relative}: missing or not valid JSON")
+            continue
+        if not isinstance(catalog, dict) or not catalog:
+            problems.append(f"{relative}: must be a non-empty JSON object")
+    return problems
 
 
 def latest_window_problems() -> list[str]:
