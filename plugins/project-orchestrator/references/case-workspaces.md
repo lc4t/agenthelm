@@ -64,6 +64,17 @@ python3 runtime/case.py --project <项目> validate
 - Profile 的 `work.case.command` 声明了项目自己的工具时，本工具只做 `list` / `show` / `validate`，写操作返回 `project-tool` 并提示改用项目工具；`work.case.schema` 可替换默认 Schema。
 - 模板与 Schema 属于内容包 `project-orchestrator/case-template`，随插件版本更新，只影响之后新建的 Case，不改写已有 Case。
 
+### 状态权威与索引
+
+一个 Case 工具管理的状态分为两类：**权威**（authority）与**索引**（index；此处指 Case 状态索引，与资产台账索引、记忆索引不同）。
+
+- **权威**是生命周期状态的唯一来源。项目声明自己的 Case 工具（`work.case.command`）时，它的权威必须是**能随项目同步的文本记录**：位于项目目录内，被 Git 跟踪，或由项目声明的同步方式（同步盘等）覆盖；格式为人可读、可逐行比较、可由版本控制合并的文本（`CASE.md`、Markdown、JSON / JSONL 等）。
+- **索引**是为加速查询而从权威派生的数据，可以是 SQLite 等数据库。索引必须能够**仅凭权威重建**，丢失后不损失任何信息；它可以放在项目外或被 Git 忽略的位置，不要求同步。
+- 数据库**不得**作为权威。把权威放在不随项目同步的位置（项目外、Git 忽略且未跟踪、经符号链接指向项目外）会使多台机器的状态各自为政：一台机器新建的 Case，另一台机器上的 `CASE.md` 已同步，项目工具却报告不存在。
+- 项目可以在 Project Profile 的 `work.case.state` 声明权威与索引的位置：`authority`（项目相对路径，文件或目录）、`index`（可选，索引位置，可在项目外）、`rebuild`（可选，从权威重建索引的命令，数组或字符串）。AgentHelm 只读取这些声明用于检查与提示，**不会执行 `rebuild`，也不会修改权威或索引**。
+- 冲突合并（例如字段级“后写入者胜出”）由项目自己的工具决定，AgentHelm 不提供通用账本实现，也不迁移任何项目的 Schema。
+- 官方样例工具（`runtime/case.py`）与交付物台账（`runtime/assets.py`）遵守本约定：前者以 `CASE.md` 为权威，后者的 SQLite 是位于用户缓存目录的可重建索引。
+
 ### 交付物台账与 wf 查找（官方样例）
 
 `runtime/assets.py` 把 Case 与额外扫描根下的文件登记成一份只读台账，回答“文件在哪、属于哪个 Case、有哪些版本、谁引用它、改动会波及谁”。`runtime/wf.py` 是同一台账的人用入口，不需要 Agent。

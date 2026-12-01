@@ -380,6 +380,33 @@
               "$ref": "#/$defs/relativePath",
               "description": "项目自己的 Case 结构 schema 文件（相对项目根）；project-orchestrator 创建与校验 Case 时读取，缺省用内置 schema。"
             },
+            "state": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "项目自有 Case 工具的状态权威与索引声明（可选）。权威应是能随项目同步的文本记录，数据库只作可由权威重建的索引；AgentHelm 只读取这些声明做检查与提示，不执行 rebuild，也不修改权威或索引。",
+              "properties": {
+                "authority": {
+                  "$ref": "#/$defs/relativePath",
+                  "description": "状态权威的位置：项目相对路径，文件或目录。"
+                },
+                "index": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "索引位置；允许在项目外（例如用户缓存目录），因此不要求相对路径。"
+                },
+                "rebuild": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "description": "从权威重建索引的命令；仅用于提示文案，AgentHelm 不执行。"
+                },
+                "verify": {
+                  "type": "boolean",
+                  "description": "预留：项目工具是否实现 state verify。本版本不读取该字段。"
+                }
+              }
+            },
             "directory_naming": {
               "type": "object",
               "additionalProperties": true,
