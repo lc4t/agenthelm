@@ -44,3 +44,7 @@
 `tests/test_i18n_commands.py` 自动发现全部子命令并要求登记，另有对账测试：登记为 PREVIEW 的命令其 `--help` 必须有 `--apply`/`--dry-run`；READ_ONLY 与 `DIRECT_WRITE`（直接写入、无预览，必须写明原因）的命令不得有这两个参数，只读用例运行前后磁盘不得变化。新增写命令漏登、或预览参数与登记不一致都会失败；一个直接写入且没有任何预览参数的新命令若被误登为只读，只会被「运行前后磁盘不变」的检查在其用例涉及写入时发现，不能保证。Case 预览已移入 `PREVIEW`；SOP 事件移入 `READ_ONLY`，步骤与私有读取确认的预览也进入 `PREVIEW`。专用 Case 测试验证成功和校验失败的预览均零写入，并验证原有执行方式继续可用。
 
 English: Case `new` and `update` now accept `--dry-run`. They validate and return a proposed diff without writing. Omitting the flag retains immediate writes for compatibility. New commands continue to preview by default and require `--apply`. Client event hooks retain their documented local-state exception.
+
+## 盘点与取舍文档
+
+逐命令的写入对象、覆盖或删除判断、直接调用证据，以及三个候选策略的取舍，见 [`docs/design/write-command-inventory.md`](design/write-command-inventory.md)；测试要求每个无默认预览的写命令在该文档有一行。
