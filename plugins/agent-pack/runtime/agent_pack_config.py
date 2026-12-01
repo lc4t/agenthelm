@@ -2113,6 +2113,31 @@ def _cli_doctor(client: str, home: Path) -> tuple[dict[str, Any], list[str]]:
     return section, notes
 
 
+def _mcp_command_warnings(root: Path, inventory: Any) -> list[str]:
+    """Advisory only: a stdio MCP ``command`` that this process cannot resolve. A bare name is looked up on this process's
+    PATH (``shutil.which``), a relative path against the project directory; a command with an unexpanded ``${...}``
+    placeholder is skipped. Nothing is executed, and only the server and command names appear in the text. Hooks and
+    graphical clients may run with another PATH than this shell, so the result never changes ``ok`` or the exit code."""
+    from i18n_agent_pack import _  # noqa: PLC0415 - shipped next to this file
+
+    warnings: list[str] = []
+    for item in inventory.mcps:
+        command = item.config.get("command") if item.config.get("type") == "stdio" else None
+        if not isinstance(command, str) or not command.strip() or "$" in command:
+            continue
+        if "/" in command or os.sep in command:
+            path = Path(command).expanduser()
+            path = path if path.is_absolute() else root / path
+            if path.is_file() and os.access(path, os.X_OK):
+                continue
+            warnings.append(_("MCP {name}: 项目目录下未找到可执行文件 {command}；先创建它，或在 Profile 里把该服务指向可用的启动命令。"
+                              "钩子与图形界面客户端的 PATH 可能与终端不同，此项仅作提示").format(name=item.name, command=command))
+        elif shutil.which(command) is None:
+            warnings.append(_("MCP {name}: 本机 PATH 上未找到命令 {command}；先安装它，或在 Profile 里把该服务指向可用的启动命令。"
+                              "钩子与图形界面客户端的 PATH 可能与终端不同，此项仅作提示").format(name=item.name, command=command))
+    return warnings
+
+
 def doctor(project: Path, clients: Iterable[str] = (), home: Path | None = None) -> dict[str, Any]:
     """Validate the project; with ``clients``, also report each client's drift from it."""
     layout = load_project_layout(project)
@@ -2164,6 +2189,7 @@ def doctor(project: Path, clients: Iterable[str] = (), home: Path | None = None)
                 issues.extend(f"credential env file missing key: {name}" for name in sorted(missing))
             except AgentPackError as exc:
                 issues.append(str(exc))
+    warnings.extend(_mcp_command_warnings(layout.root, inventory))
     reports: dict[str, Any] = {}
     for client in dict.fromkeys(clients):
         if _registry().supports(client, "read_only"):  # read-only observation of the client's own file; never a drift issue
