@@ -14,6 +14,8 @@ The nudge and inbox guides and this policy must remain paired. Existing Chinese-
 
 The glossary fixes the interface names `Find files`, `Progress` and `Project guide`. Tests check standalone labels across the selected catalogs and references to labels in Chinese quotation marks. Mechanical rules do not infer ordinary prose casing or context. New glossary terms need a source label, an English name and applicable catalogs.
 
+The same Chinese source must read the same in all four English catalogs. `variant_sources` in the policy file pins the sources that already diverge; a new divergence fails the test until it is unified or registered, and an entry that no longer diverges must be removed.
+
 Existing tests continue to check `_()`/`N_()` wrapping, placeholders, untranslated literals, host locale matrices and command discovery. Template language selection and bilingual parsing require separate behavior tests; an absence of Chinese characters alone does not prove correctness.
 
 ## Adding new messages

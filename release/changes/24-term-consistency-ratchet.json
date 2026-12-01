@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "新增译文术语一致性检查：同一中文原文在四份英文目录里的译文出现新的分歧时测试失败（现有分歧登记在 tests/i18n-policy.json）。",
+    "en": "Add a terminology consistency test: a new divergence between the English translations of the same Chinese source across the four catalogs fails (existing ones are pinned in tests/i18n-policy.json)."
+  },
+  "changes": [
+    {
+      "scope": "suite",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}
