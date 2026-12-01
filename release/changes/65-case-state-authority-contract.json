@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "Case 状态权威与索引的契约写入 Case 工作目录文档：项目自有 Case 工具的权威应是能随项目同步的文本记录，数据库只作可重建的索引；Project Profile 增加可选的 work.case.state（authority、index、rebuild、verify）声明，既有项目不受影响。",
+    "en": "The contract for Case state authority and index is documented in the Case workspace reference: a project's own Case tool keeps its authority in a text record that syncs with the project, and a database is only a rebuildable index. The Project Profile gains an optional work.case.state declaration (authority, index, rebuild, verify); existing projects are unaffected."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "off",
+      "template_changes": [],
+      "contracts": []
+    },
+    {
+      "scope": "agents-init",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": ["work.case.state"],
+      "default_for_existing": "off",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}
