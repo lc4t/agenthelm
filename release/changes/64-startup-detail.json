@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "启动层超出预算时，memory.py check 的 startup-too-large 问题附带 detail：每个启动文件的字节数与占比、最大的章节，以及有证据的可迁出候选；新增 check --output text 以文字列出，health 的记忆项指出最大章节与下一步。未超限时输出不变，不修改任何文件。",
+    "en": "When the startup layer is over budget, the startup-too-large problem of memory.py check now carries a detail: the bytes and share of each startup file, the largest sections and candidates to move out that have clear evidence. check --output text prints it as text, and the memory item of health names the largest section and the next step. Output is unchanged when the budget is met, and no file is modified."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "minor",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "advisory",
+      "template_changes": [],
+      "contracts": []
+    },
+    {
+      "scope": "agents-init",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "off",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

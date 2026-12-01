@@ -34,6 +34,9 @@ Rule of thumb: **after reading this line, would the Agent behave differently in 
 
 - The startup byte budget lives in the project's policy file (`startup_bundle.max_bytes` and `startup_bundle.files`). The number belongs to the project; the `agents-init` template sets no default.
 - `memory.py check` in `project-orchestrator` reads that policy file and reports `startup-too-large` when the total is exceeded.
+- When the budget is exceeded, the problem carries a `detail`: the bytes and share of each startup file (and of the generated memory index), the largest sections (split at `#` and `##` headings; a `#` inside a fenced code block is not a heading; sizes are UTF-8 bytes and the sections of a file add up to its size), and candidates to move out. `memory.py check --output text` prints the same as text, and the memory item of `health` shows only the largest section and the next step.
+- A candidate is offered only with clear evidence: the section is at least 1,024 bytes, is not under `Project Profile`, `Session entry`, `Responsibilities`, `Privacy convention`, `Project-specific entry points` or inside a managed region, does not mention a private path, and has at least 3 consecutive lines (each at least 20 bytes) that appear verbatim in another Markdown file under `docs/`, `.agent-doc/` or `cases/`. The scan never reads private paths and is limited to 256 KiB per file, 200 files and 2 seconds; when a limit is hit the result says `scan_truncated`. A large section without such evidence is only listed by size under "largest sections" and left to a person to judge.
+- These outputs only hint: no file is modified, and the budget number stays with the project.
 - The template follows this convention itself: a freshly rendered `AGENTS.md` has pointer-style sections only, and a test in this repository limits its size and the line count of each section.
 
 ## Not the same as Opinion's "layered loading"
