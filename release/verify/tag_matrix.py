@@ -1,6 +1,6 @@
 """Per-tag regression matrix: does every released client reach the same verdicts from a candidate ``latest.json``?
 
-usage: python3 release/verify/tag_matrix.py --latest FILE --baseline FILE [--since vX.Y.Z] [--tags vA,vB] [--report FILE]
+usage: python3 release/verify/tag_matrix.py --latest FILE (--baseline FILE | --baseline-from-migrations release/migrations.json) [--since vX.Y.Z] [--tags vA,vB] [--report FILE]
        python3 release/verify/tag_matrix.py --self-test
 
 For every formal release tag (``vX.Y.Z``, taken from the local ``git tag`` list; nothing is fetched) the agent-pack runtime of
@@ -10,6 +10,10 @@ appears in the baseline migrations the tag's own ``plugin_findings`` must give t
 and (version, breaking) of each step, must not raise and must not put the text ``None`` into a finding that the baseline does not have (prose may contain the word).
 A tag without the agent-pack runtime or without ``plugin_findings`` is reported as SKIP (it predates the check; not a failure). The tag's ``check``
 command is also run offline on both files (it must not crash or print ``None``; the summary verdict must match).
+
+A ``--baseline`` must be a full file. Since 6.15.0 the committed ``latest.json`` is windowed (it carries ``migrations_window``), so it is
+not a full reference; ``--baseline-from-migrations release/migrations.json`` builds one (``--latest`` without ``migrations_window``, ``migrations``
+replaced by the full list) and a windowed ``--baseline`` prints a warning to stderr.
 
 One line per tag, then a summary. Exit codes: 0 every tag passes, 1 a tag fails (or, with AGENTHELM_REQUIRE_TAGS=1, a tag is
 missing), 2 bad usage, 3 nothing was verified (no tag available, or the baseline has no breaking entry so the comparison would be
@@ -75,6 +79,25 @@ for plugin, found in sorted(versions.items()):
             nones.append([plugin, current])
 print(json.dumps({"checked": checked, "breaking": breaking, "mismatches": mismatches, "crashes": crashes, "nones": nones}))
 '''
+
+
+def window_warning(baseline: Path, data: dict) -> str | None:
+    if "migrations_window" not in data:
+        return None
+    return (f"tag_matrix: WARNING: --baseline {baseline} carries migrations_window, so it is a windowed file and not a full reference; "
+            "older tags can then show false FAILs. Use --baseline-from-migrations release/migrations.json to build the full baseline from --latest.")
+
+
+def full_baseline(latest: Path, migrations: Path, dest: Path) -> Path:
+    """Write the full reference: ``latest`` without ``migrations_window`` and with ``migrations`` replaced by the full list."""
+    data = json.loads(latest.read_text(encoding="utf-8"))
+    full = json.loads(migrations.read_text(encoding="utf-8"))
+    if not isinstance(full, list):
+        raise ValueError(f"{migrations} is not a list of migrations")
+    data.pop("migrations_window", None)
+    data["migrations"] = full
+    dest.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return dest
 
 
 def formal_tags(repo: Path) -> list[str]:
@@ -266,6 +289,8 @@ def self_test() -> list[str]:
         lost = {**full, "migrations": [dict(e, breaking=False) if e["to"] == "2.0.0" else e for e in full["migrations"]]}
         no_breaking = {"plugins": {"demo": {"version": "3.0.0"}}, "migrations": [dict(e, breaking=False) for e in full["migrations"]]}
         files = {}
+        files["full_migrations"] = base / "migrations.json"
+        files["full_migrations"].write_text(json.dumps(full["migrations"]), encoding="utf-8")
         for name, data in (("full", full), ("windowed", windowed), ("lost", lost), ("nobreak", no_breaking)):
             files[name] = base / f"{name}.json"
             files[name].write_text(json.dumps(data), encoding="utf-8")
@@ -287,6 +312,12 @@ def self_test() -> list[str]:
         report = check("missing-tag-soft", files["windowed"], files["full"], 3, tags=["v9.9.9"], require=False)
         if not report["missing"] or FETCH_HINT.split(" and")[0] not in render(report):
             failures.append("missing-tag-soft: the fetch hint is not printed")
+        built = full_baseline(files["windowed"], files["full_migrations"], base / "built.json")
+        if json.loads(built.read_text(encoding="utf-8")) != full:
+            failures.append("baseline-from-migrations: the built baseline is not the full file")
+        windowed_marked = {**windowed, "migrations_window": {"schema": 1}}
+        if window_warning(files["windowed"], windowed_marked) is None or window_warning(files["full"], full) is not None:
+            failures.append("window-warning: expected a warning only for a file with migrations_window")
         check("missing-tag-required", files["windowed"], files["full"], 1, tags=["v1.0.0", "v9.9.9"], require=True)
     finally:
         shutil.rmtree(base, ignore_errors=True)
@@ -297,6 +328,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--latest", type=Path, help="latest.json under test (for example a windowed one)")
     parser.add_argument("--baseline", type=Path, help="reference latest.json (the full one)")
+    parser.add_argument("--baseline-from-migrations", type=Path, metavar="FILE",
+                        help="build the full baseline from --latest (without migrations_window) and this full migrations list (release/migrations.json)")
     parser.add_argument("--since", help="only tags >= this one (vX.Y.Z)")
     parser.add_argument("--tags", help="comma separated list of tags instead of all formal tags")
     parser.add_argument("--min-breaking", type=int, default=1, help="a tag whose baseline has fewer breaking verdicts is a vacuous comparison (default 1)")
@@ -310,14 +343,34 @@ def main(argv: list[str] | None = None) -> int:
             print("self-test FAIL:", line, file=sys.stderr)
         print("tag_matrix self-test: " + ("FAILED" if failures else "ok"), file=sys.stderr)
         return 1 if failures else 0
-    if not args.latest or not args.baseline:
-        parser.error("--latest and --baseline are required")
-    for path in (args.latest, args.baseline):
+    if not args.latest or bool(args.baseline) == bool(args.baseline_from_migrations):
+        parser.error("--latest and exactly one of --baseline / --baseline-from-migrations are required")
+    for path in (args.latest, args.baseline or args.baseline_from_migrations):
         if not path.is_file():
             print(f"tag_matrix: {path} is not a file", file=sys.stderr)
             return 2
+    scratch = None
+    if args.baseline_from_migrations:
+        scratch = common.new_tmp("tag-matrix-base-")
+        try:
+            args.baseline = full_baseline(args.latest, args.baseline_from_migrations, scratch / "baseline.json")
+        except (OSError, ValueError) as exc:
+            print(f"tag_matrix: cannot build the baseline: {exc}", file=sys.stderr)
+            return 2
+    else:
+        try:
+            warning = window_warning(args.baseline, json.loads(args.baseline.read_text(encoding="utf-8")))
+        except ValueError:
+            warning = None
+        if warning:
+            print(warning, file=sys.stderr)
     tags = [t.strip() for t in args.tags.split(",") if t.strip()] if args.tags else None
-    report = run_matrix(args.repo.resolve(), args.baseline.resolve(), args.latest.resolve(), args.since, tags, args.min_breaking)
+    try:
+        report = run_matrix(args.repo.resolve(), args.baseline.resolve(), args.latest.resolve(), args.since, tags, args.min_breaking)
+    finally:
+        if scratch:
+            import shutil
+            shutil.rmtree(scratch, ignore_errors=True)
     if args.report:
         args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(render(report))

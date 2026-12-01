@@ -30,11 +30,16 @@ python3 release/verify/compare_runs.py --self-test
 
 ```bash
 git fetch --tags origin
-python3 release/verify/tag_matrix.py --latest windowed.json --baseline latest.json [--since v6.5.0] [--tags v6.14.0,v6.15.0] [--report out.json]
+# 对当前提交的 latest.json（窗口化）直接验证；全量基线由 release/migrations.json 现拼
+python3 release/verify/tag_matrix.py --latest latest.json --baseline-from-migrations release/migrations.json [--since v6.5.0] [--tags v6.14.0,v6.15.0] [--report out.json]
+# 自己准备了全量基线文件时
+python3 release/verify/tag_matrix.py --latest windowed.json --baseline full.json
 python3 release/verify/tag_matrix.py --self-test
 ```
 
-- 取本地 `git tag` 里全部 `vX.Y.Z`（不含 `-rc`），用 `git archive` 取出该 tag 的 `plugins/agent-pack/runtime`，在独立进程里同时读 `--baseline`（全量参照）与 `--latest`（待验）。
+**全量基线与窗口化文件**：自 6.15.0 起提交的 `latest.json` 带 `migrations_window`，只保留最近两个套件版本的完整迁移说明，更早的条目降为索引，全文在 `release/migrations.json`。全量基线 = 该文件去掉 `migrations_window`，并把 `migrations` 换成 `release/migrations.json` 的全量列表。`--baseline-from-migrations FILE` 就是做这件事（在临时目录生成，用完删除），与 `--baseline` 二选一。把窗口化文件当作 `--baseline` 仍可运行，但会在标准错误打印警告，且 `v6.15.0` 之类较早的 tag 会出现伪 FAIL（基线本身缺全文，而这些客户端会取全量）。
+
+- 取本地 `git tag` 里全部 `vX.Y.Z`（不含 `-rc`），用 `git archive` 取出该 tag 的 `plugins/agent-pack/runtime`，在独立进程里同时读基线（全量参照）与 `--latest`（待验）。
 - 对基线里每个插件、每个出现过的版本：该 tag 自带的 `plugin_findings` 在两份文件上的 `status`、不兼容判定、变更类别、各步骤（版本，是否不兼容）必须一致；不得抛异常；待验文件产生的 finding 里不得出现基线没有的 `None` 字样（正文里本来有这个词，所以只比较差异）。另离线运行该 tag 的 `check`（两份文件各一次，json 与 text）：不崩溃、不多出 `None`、`summary.breaking` 一致。
 - 每个 tag 一行 `OK/FAIL/SKIP/EMPTY`。没有 agent-pack 运行时或没有 `plugin_findings` 的早期 tag 记 `SKIP`（不算失败）。基线没有不兼容判定（`--min-breaking`，默认 1）时记 `EMPTY`，避免空转。
 - 缺 tag：提示 `git fetch --tags origin`，退出码 3；设置 `AGENTHELM_REQUIRE_TAGS=1` 时退出码 1。

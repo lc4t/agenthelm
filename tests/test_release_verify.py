@@ -55,6 +55,43 @@ class SelfTests(unittest.TestCase):
         self.assertEqual(compare_runs.self_test(), [])
 
 
+class BaselineEntryTests(unittest.TestCase):
+    """A windowed file is not a full reference: the tool warns, and builds the full one from release/migrations.json."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        entries = [{"plugin": "demo", "from": "1.0.0", "to": "2.0.0", "breaking": True, "summary": "full text", "actions": ["do it"]}]
+        stub = {"plugin": "demo", "from": "1.0.0", "to": "2.0.0", "breaking": True, "summary": "", "actions": []}
+        self.full = {"plugins": {"demo": {"version": "3.0.0"}}, "migrations": entries}
+        self.windowed = {**self.full, "migrations": [stub], "migrations_window": {"schema": 1, "floor": {"demo": "3.0.0"}, "full": "release/migrations.json"}}
+        self.migrations = self.base / "migrations.json"
+        self.migrations.write_text(json.dumps(entries), encoding="utf-8")
+        self.latest = self.base / "latest.json"
+        self.latest.write_text(json.dumps(self.windowed), encoding="utf-8")
+
+    def test_only_a_windowed_baseline_warns(self) -> None:
+        self.assertIn("migrations_window", tag_matrix.window_warning(self.latest, self.windowed))
+        self.assertIn("--baseline-from-migrations", tag_matrix.window_warning(self.latest, self.windowed))
+        self.assertIsNone(tag_matrix.window_warning(self.latest, self.full))
+
+    def test_the_built_baseline_is_the_full_file(self) -> None:
+        built = tag_matrix.full_baseline(self.latest, self.migrations, self.base / "built.json")
+        self.assertEqual(json.loads(built.read_text(encoding="utf-8")), self.full)
+
+    def test_the_two_baseline_options_exclude_each_other(self) -> None:
+        both = run("tag_matrix.py", "--latest", str(self.latest), "--baseline", str(self.latest), "--baseline-from-migrations", str(self.migrations))
+        neither = run("tag_matrix.py", "--latest", str(self.latest))
+        self.assertEqual((both.returncode, neither.returncode), (2, 2))
+
+    def test_an_unreadable_migrations_list_is_a_usage_error(self) -> None:
+        self.migrations.write_text("{}", encoding="utf-8")
+        done = run("tag_matrix.py", "--latest", str(self.latest), "--baseline-from-migrations", str(self.migrations))
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn("cannot build the baseline", done.stderr)
+
+
 class EngineTests(unittest.TestCase):
     def test_executed_verdict(self) -> None:
         verdict = common.executed_verdict
@@ -141,6 +178,36 @@ class TagMatrixRealTests(unittest.TestCase):
         done = self.matrix(self.lost)  # v6.14.0 does not know the window, so the lost marker changes its verdict
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertIn("verdict mismatch", done.stdout)
+
+
+class TagMatrixBaselineRealTests(unittest.TestCase):
+    """v6.15.0 reads the window and fetches the full list, so a windowed file used as the baseline gives a false FAIL there."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        missing = [tag for tag in ("v6.15.0",) if git("rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}").returncode != 0]
+        if missing and REQUIRE_TAGS:
+            raise AssertionError(f"AGENTHELM_REQUIRE_TAGS=1 but tags are missing: {missing}; run `git fetch --tags origin`")
+        if missing:
+            raise unittest.SkipTest(f"tags {missing} are not in this clone; run `git fetch --tags origin`")
+
+    def test_the_full_baseline_passes_and_a_windowed_one_warns_and_fails_on_v6_15_0(self) -> None:
+        data = json.loads((ROOT / "latest.json").read_text(encoding="utf-8"))
+        floor = {name: item["version"] for name, item in data["plugins"].items()}  # most aggressive: every entry outside the window
+        migrations, window = workflow.window_migrations(data["migrations"], floor)
+        with tempfile.TemporaryDirectory() as tmp:
+            windowed = Path(tmp) / "windowed.json"
+            windowed.write_text(json.dumps({**data, "migrations": migrations, "migrations_window": window}), encoding="utf-8")
+            self.check_baselines(str(windowed))
+
+    def check_baselines(self, latest: str) -> None:
+        good = run("tag_matrix.py", "--latest", latest, "--baseline-from-migrations", str(ROOT / "release" / "migrations.json"), "--tags", "v6.15.0")
+        self.assertEqual(good.returncode, 0, good.stdout + good.stderr)
+        self.assertEqual(good.stderr, "")
+        bad = run("tag_matrix.py", "--latest", latest, "--baseline", latest, "--tags", "v6.15.0")
+        self.assertEqual(bad.returncode, 1, bad.stdout)
+        self.assertIn("WARNING", bad.stderr)
+        self.assertIn("v6.15.0", bad.stdout)
 
 
 class PackagingTests(unittest.TestCase):

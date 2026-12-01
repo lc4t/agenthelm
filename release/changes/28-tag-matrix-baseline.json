@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "tag_matrix 新增 --baseline-from-migrations：由 latest.json 与 release/migrations.json 生成全量基线；窗口化文件被当作基线时给出警告，并更新 README 示例。",
+    "en": "tag_matrix gains --baseline-from-migrations, which builds the full baseline from latest.json and release/migrations.json, warns when a windowed file is used as the baseline, and the README example is updated."
+  },
+  "changes": [
+    {
+      "scope": "suite",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "off",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}
