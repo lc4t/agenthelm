@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "新增渐进式加载分层约定（常驻层、触发层、查证层与“内容放哪一层”对照，附中英文稿），并用测试限制新建项目 AGENTS.md 的体积与小节行数；不改模板，既有项目无需任何操作。",
+    "en": "Add the progressive-disclosure layering convention (resident, triggered and verify-on-demand layers, with a table of which layer holds what, in Chinese and English) and a test that limits the size and per-section line count of a new project's AGENTS.md; the template is unchanged and existing projects need no action."
+  },
+  "changes": [
+    {
+      "scope": "agents-init",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "off",
+      "template_changes": [],
+      "contracts": []
+    },
+    {
+      "scope": "suite",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "off",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

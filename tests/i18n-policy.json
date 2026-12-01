@@ -26,6 +26,10 @@
       "plugins/opinion-manager/references/inbox.en.md"
     ],
     [
+      "plugins/agents-init/references/layering.md",
+      "plugins/agents-init/references/layering.en.md"
+    ],
+    [
       "docs/i18n-policy.md",
       "docs/i18n-policy.en.md"
     ]
