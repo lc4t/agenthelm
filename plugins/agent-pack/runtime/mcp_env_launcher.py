@@ -50,6 +50,30 @@ def load_dotenv(path: Path) -> dict[str, str]:
     return values
 
 
+def references(value: Any) -> set[str]:
+    """Every ``${VAR}`` name used anywhere in the config (reserved names included; the caller filters them)."""
+    if isinstance(value, str):
+        return set(REFERENCE.findall(value))
+    if isinstance(value, list):
+        return set().union(*(references(item) for item in value)) if value else set()
+    if isinstance(value, dict):
+        return set().union(*(references(item) for item in value.values())) if value else set()
+    return set()
+
+
+def load_shared_dotenv(path: Path, wanted: set[str]) -> dict[str, str]:
+    """A shared (``user:``) file holds other services' keys: return only the referenced ones, and recheck its safety.
+
+    Errors name the file, never a value.
+    """
+    if path.is_symlink() or not path.is_file():
+        raise RuntimeError(f"credential env file missing or unsafe: user:{path.name}")
+    if path.stat().st_mode & 0o077:
+        raise RuntimeError(f"credential env file must be mode 0600 or stricter: user:{path.name}")
+    values = load_dotenv(path)
+    return {key: value for key, value in values.items() if key in wanted and key not in RESERVED}
+
+
 def expand(value: Any, environment: dict[str, str], reserved: dict[str, str] | None = None) -> Any:
     reserved = reserved or {}
     if isinstance(value, str):
@@ -77,13 +101,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", type=Path, required=True)
     # The client expands ${PLUGIN_DATA} in this launcher's own args; the config file it never sees.
     parser.add_argument("--plugin-data", default=None)
+    # ``user:<name>`` files only: inject just the keys this entry references (#67). Project files keep the old behavior.
+    parser.add_argument("--only-referenced", action="store_true")
     args = parser.parse_args(argv)
     try:
         config = json.loads(args.config.read_text(encoding="utf-8"))
         if not isinstance(config, dict) or config.get("type") != "stdio":
             raise RuntimeError("launcher config must be a stdio MCP object")
         environment = dict(os.environ)
-        environment.update(load_dotenv(args.env_file))
+        if args.only_referenced:
+            environment.update(load_shared_dotenv(args.env_file, references(config)))
+        else:
+            environment.update(load_dotenv(args.env_file))
         reserved = {"PLUGIN_ROOT": str(plugin_root())}
         data = args.plugin_data
         if data and not REFERENCE.search(data):

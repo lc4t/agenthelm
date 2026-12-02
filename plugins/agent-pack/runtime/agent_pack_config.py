@@ -156,6 +156,8 @@ class ProjectLayout:
     default_scope: str = "user"
     mcp_scope: dict[str, str] = field(default_factory=dict)
     skill_scope: dict[str, str] = field(default_factory=dict)
+    # ``credential_env_file: "user:<name>"`` (#67): the file lives in the fixed per-user credentials directory.
+    credential_user_name: str | None = None
 
 
 SCOPES = ("user", "project")
@@ -274,6 +276,24 @@ def _contained(root: Path, candidate: Path) -> Path:
     return resolved
 
 
+USER_CREDENTIAL_PREFIX = "user:"
+USER_CREDENTIAL_NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,128}")
+
+
+def user_credentials_dir() -> Path:
+    """The fixed root of ``user:<name>`` credential files: ``$XDG_CONFIG_HOME`` (else ``~/.config``) + agenthelm/credentials."""
+    base = os.environ.get("XDG_CONFIG_HOME")
+    return (Path(base) if base else Path.home() / ".config") / "agenthelm" / "credentials"
+
+
+def _user_credential_path(value: str) -> tuple[str, Path]:
+    """Validate a ``user:<name>`` reference and return ``(name, path)``. Messages carry the reference only, never a value."""
+    name = value[len(USER_CREDENTIAL_PREFIX):]
+    if (not USER_CREDENTIAL_NAME_RE.fullmatch(name) or ".." in name or set(name) == {"."}):
+        raise AgentPackError(f"credential_env_file user name is invalid (allowed: letters, digits, '.', '_', '-'; no '..'): {value!r}")
+    return name, user_credentials_dir() / name
+
+
 def _resolve_profile_paths(root: Path, values: Any, defaults: list[str]) -> tuple[Path, ...]:
     raw_values = values if isinstance(values, list) else defaults
     paths: list[Path] = []
@@ -317,7 +337,10 @@ def load_project_layout(project: Path) -> ProjectLayout:
     native_mcp_sources = _resolve_profile_paths(root, config.get("native_mcp_sources"), [])
     credential_value = config.get("credential_env_file")
     credential_env_file = None
-    if credential_value is not None:
+    credential_user_name = None
+    if isinstance(credential_value, str) and credential_value.startswith(USER_CREDENTIAL_PREFIX):
+        credential_user_name, credential_env_file = _user_credential_path(credential_value)
+    elif credential_value is not None:
         credential_env_file = _resolve_profile_paths(root, [credential_value], [])[0]
     policy_value = config.get("mcp_client_policy", {})
     if not isinstance(policy_value, dict):
@@ -354,6 +377,7 @@ def load_project_layout(project: Path) -> ProjectLayout:
         mcp_sources=mcp_sources,
         native_mcp_sources=native_mcp_sources,
         credential_env_file=credential_env_file,
+        credential_user_name=credential_user_name,
         mcp_client_policy=mcp_client_policy,
         destination_skill_root=destination_skill,
         destination_mcp=destination_mcp,
@@ -988,12 +1012,33 @@ def _env_references(value: Any) -> set[str]:
     return set()
 
 
-def _dotenv_keys(path: Path) -> set[str]:
+def check_user_credential_file(name: str, path: Path) -> None:
+    """Safety checks for ``user:<name>`` (#67). Messages name the reference only: no path, no value.
+
+    The file itself must not be a symlink (the stricter option: a link could point anywhere), its resolved parent must be the
+    resolved fixed root (the root itself may be a link, e.g. a dotfiles-managed ``~/.config``), and the root must not be
+    writable by group or others (mode 0600 of the file is checked by the caller).
+    """
+    reference = USER_CREDENTIAL_PREFIX + name
     if path.is_symlink() or not path.is_file():
+        raise AgentPackError(f"credential env file {reference} is missing or unsafe (not a regular file)")
+    root = path.parent
+    if path.resolve().parent != root.resolve() or root.stat().st_mode & 0o022:
+        raise AgentPackError(f"credential env file {reference} is unsafe: its directory must be the credentials directory "
+                             "and not writable by group or others")
+
+
+def _dotenv_keys(path: Path, user_name: str | None = None) -> set[str]:
+    if user_name is not None:
+        check_user_credential_file(user_name, path)
+        label = USER_CREDENTIAL_PREFIX + user_name
+    else:
+        label = str(path)
+    if user_name is None and (path.is_symlink() or not path.is_file()):
         raise AgentPackError(f"credential env file missing or unsafe: {path}")
     mode = stat.S_IMODE(path.stat().st_mode)
     if mode & 0o077:
-        raise AgentPackError(f"credential env file must be mode 0600 or stricter: {path}")
+        raise AgentPackError(f"credential env file must be mode 0600 or stricter: {label}")
     keys: set[str] = set()
     try:
         for raw_line in path.read_text(encoding="utf-8").splitlines():
@@ -1007,7 +1052,7 @@ def _dotenv_keys(path: Path) -> set[str]:
             if separator and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
                 keys.add(key)
     except (OSError, UnicodeDecodeError) as exc:
-        raise AgentPackError(f"cannot inspect credential env file {path}: {exc}") from exc
+        raise AgentPackError(f"cannot inspect credential env file {label}: {exc}") from exc
     return keys
 
 
@@ -1176,7 +1221,7 @@ def _portable_package_from_inventory(
                 "MCP environment references require capabilities.credential_env_file: "
                 + ", ".join(sorted(required_env))
             )
-        missing = required_env - _dotenv_keys(layout.credential_env_file)
+        missing = required_env - _dotenv_keys(layout.credential_env_file, layout.credential_user_name)
         if missing:
             raise AgentPackError("credential env file is missing keys: " + ", ".join(sorted(missing)))
 
@@ -1206,6 +1251,8 @@ def _portable_package_from_inventory(
             "--config",
             f"${{PLUGIN_ROOT}}/runtime/{config_name}",
         ]
+        if layout.credential_user_name is not None:
+            launcher_args.append("--only-referenced")  # a shared file holds other services' keys (#67)
         if "${PLUGIN_DATA}" in json.dumps(config):
             # The client expands placeholders in the launcher's own args, not in the config file it reads (#91).
             launcher_args += ["--plugin-data", "${PLUGIN_DATA}"]
@@ -2185,7 +2232,7 @@ def doctor(project: Path, clients: Iterable[str] = (), home: Path | None = None)
             issues.append("MCP environment references require capabilities.credential_env_file")
         else:
             try:
-                missing = required_env - _dotenv_keys(layout.credential_env_file)
+                missing = required_env - _dotenv_keys(layout.credential_env_file, layout.credential_user_name)
                 issues.extend(f"credential env file missing key: {name}" for name in sorted(missing))
             except AgentPackError as exc:
                 issues.append(str(exc))
