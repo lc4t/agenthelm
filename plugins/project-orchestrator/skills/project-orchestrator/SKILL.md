@@ -14,7 +14,7 @@ description: Run session discovery, Task/Case selection, capability routing, fil
 边界（都是独立能力，本 Skill 不代管它们）：
 
 - **项目初始化与根目录骨架** 归 `agents-init`。本 Skill 只消费已初始化项目的契约。
-- **Agent 扩展能力管理**（Plugin/Skill/MCP 的 inventory / doctor / bootstrap / sync / transfer / reconcile）归 **agent-pack**（`tools/agent-pack/`）。跨机恢复的单一入口是 `tools/agent-bootstrap`。
+- **Agent 扩展能力管理**（Plugin/Skill/MCP 的 inventory / doctor / bootstrap / sync / transfer / reconcile）归 **agent-pack**。
 - **指导与审查规则** 归 Project Profile 声明的 Opinion provider；当前分发包提供 `opinion-manager`。它不负责 Task/Case 选择、文件结构、进度状态或 Git。
 
 ## 权威顺序
@@ -158,7 +158,7 @@ Profile 的 `privacy.forbidden_default_reads` 声明私有路径（没有声明�
 
 禁止宣称缺失能力已经存在。使用项目定义的机制记录能力缺口，或直接报告。
 
-当前请求是"盘点/迁移/同步/校验 Agent 扩展"时，不在本 Skill 内处理：交给 `agent-pack`（`tools/agent-pack/runtime/agent_pack_config.py` 或其 MCP），或对整机恢复运行 `python3 tools/agent-bootstrap doctor` / `install <client>`。本 Skill 只负责把这类请求识别并路由过去。
+当前请求是"盘点/迁移/同步/校验 Agent 扩展"时，不在本 Skill 内处理：交给 `agent-pack`（其 MCP 或 `runtime/agent_pack_config.py`；整机恢复用其 `doctor` / `bootstrap`）。本 Skill 只负责把这类请求识别并路由过去。
 
 ## 5. 计划与执行
 
@@ -236,7 +236,7 @@ dirty worktree 中禁止宽泛暂存。禁止重写、丢弃或吸收无关改�
 ## 9. 保持边界清晰
 
 - 项目初始化与骨架迁移归版本化的 `agents-init` 管理，不属于本 Skill。
-- Agent Plugin、Skill 与 MCP 的盘点/迁移/同步归 **agent-pack**（`tools/agent-pack/`）；跨机恢复入口是 `tools/agent-bootstrap`。禁止在本 Skill 内重建第二套配置管理逻辑。
+- Agent Plugin、Skill 与 MCP 的盘点/迁移/同步归 **agent-pack**。禁止在本 Skill 内重建第二套配置管理逻辑。
 - 除非本 Skill 明确委派，领域 Skill 禁止自我修改、创建无关 Task/Case、编辑全局进度或提交改动。
 - 生成索引属于投影，源记录保持权威地位。
 - 项目本地规则可以特化本工作流，应引用本 Skill，避免复制完整生命周期。
