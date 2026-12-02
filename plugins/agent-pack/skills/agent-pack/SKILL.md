@@ -10,8 +10,7 @@ description: Deterministically inventory, verify, install, sync, migrate and rec
 `agent-pack` 是**确定性工具**，不做生命周期决策。它只在项目、插件目录与已支持客户端之间 inventory / doctor / bootstrap / sync / transfer / reconcile。所有写操作默认 dry-run；重名、无效 manifest、外部 symlink、含疑似密钥的 MCP 条目一律失败关闭。
 
 - 项目编排（选 Task/Case、路由、验证、Git 交付）归 **project-orchestrator**，不在本 Skill 内。
-- 跨机整机恢复的**单一用户入口**是 `python3 tools/agent-bootstrap`（`doctor` / `install <client>` / `list`），它读取 `00-system/capabilities.json` 的 `agent_extensions` 契约并在内部调用本工具。日常先用它。
-- 只有需要单组件级操作（transfer 某个 skill、reconcile 退役某个旧包、向另一个项目导出）时才直接用本工具。
+- 整机恢复用 `bootstrap` / `doctor`；单组件级操作（transfer 某个 skill、reconcile 退役某个旧包、向另一个项目导出）用对应子命令。
 
 ## 入口
 

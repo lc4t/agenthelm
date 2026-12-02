@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "agent-pack 与 project-orchestrator 的 SKILL.md 删除指向本仓库不存在的 tools/agent-bootstrap 与 tools/agent-pack/ 的引用，改为指向 agent-pack 自身的 MCP 与命令；不改行为，无需任何操作。",
+    "en": "Drop the references in the agent-pack and project-orchestrator SKILL.md files to tools/agent-bootstrap and tools/agent-pack/, which do not exist in this repository, and point to agent-pack's own MCP tools and commands instead; no behavior change and no action needed."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "off",
+      "template_changes": [],
+      "contracts": []
+    },
+    {
+      "scope": "project-orchestrator",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "off",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}
