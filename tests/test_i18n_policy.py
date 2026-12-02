@@ -16,6 +16,15 @@ def links_to(source: Path, destination: Path) -> bool:
                for target in targets if not re.match(r'\w+://', target))
 
 
+def conflicting_sources(catalogs: dict[str, dict[str, str]]) -> set[str]:
+    """Source strings that two catalogs translate differently."""
+    seen: dict[str, set[str]] = {}
+    for catalog in catalogs.values():
+        for source, translation in catalog.items():
+            seen.setdefault(source, set()).add(translation)
+    return {source for source, translations in seen.items() if len(translations) > 1}
+
+
 class DocumentationPolicyTests(unittest.TestCase):
     def test_pairs_exist_and_link_both_ways(self):
         registered = set()
@@ -45,6 +54,22 @@ class DocumentationPolicyTests(unittest.TestCase):
                 for source, translation in catalog.items():
                     if f'「{term["source"]}」' in source:
                         self.assertIn(term['english'], translation, f'{path}: {source}')
+
+    def test_the_same_source_is_translated_alike_in_every_catalog(self):
+        """Ratchet: the existing divergent sources are pinned in ``variant_sources``; a new one must be unified or registered."""
+        catalogs = {str(path.relative_to(ROOT)): json.loads(path.read_text(encoding='utf-8'))
+                    for path in sorted((ROOT / 'plugins').glob('**/locale/en.json'))}
+        self.assertEqual(len(catalogs), 4)
+        pinned = set(POLICY['variant_sources'])
+        self.assertEqual(len(pinned), len(POLICY['variant_sources']), 'duplicate variant_sources entry')
+        found = conflicting_sources(catalogs)
+        self.assertEqual(found - pinned, set(), 'Translate the same source alike in every catalog, or register it in variant_sources')
+        self.assertEqual(pinned - found, set(), 'Remove entries that no longer diverge from variant_sources')
+
+    def test_the_conflict_check_catches_a_new_divergence(self):
+        base = {'a': {'保存': 'Save'}, 'b': {'保存': 'Save', '取消': 'Cancel'}}
+        self.assertEqual(conflicting_sources(base), set())
+        self.assertEqual(conflicting_sources({**base, 'c': {'保存': 'Store'}}), {'保存'})
 
 
 if __name__ == '__main__':
