@@ -164,7 +164,20 @@ class WorkflowCollectionTests(unittest.TestCase):
         text = (root / '.github/workflows/tests.yml').read_text()
         self.assertIn('- id: checkout', text)
         self.assertIn('- id: setup_python', text)
-        self.assertEqual(text.count("if: ${{ !cancelled() && steps.setup_python.outcome == 'success' }}"), 11)
+        # unittest job: ci_gate is separate, then 5 suites; locale job: 5 suites. The upgrade matrix has no step of its own.
+        self.assertEqual(text.count("if: ${{ !cancelled() && steps.setup_python.outcome == 'success' }}"), 10)
         self.assertNotIn('continue-on-error', text)
         self.assertIn('python scripts/ci_gate.py', text)
         self.assertNotIn('check-changes --base HEAD', text)
+
+    def test_upgrade_matrix_runs_once_per_unittest_job_with_tags_required_job_wide(self):
+        root = Path(__file__).resolve().parents[1]
+        text = (root / '.github/workflows/tests.yml').read_text()
+        unittest_job = text.split('\n  unittest:\n', 1)[1].split('\n  locale:\n', 1)[0]
+        self.assertEqual(unittest_job.count("AGENTHELM_REQUIRE_TAGS: '1'"), 1)
+        self.assertLess(unittest_job.index("AGENTHELM_REQUIRE_TAGS: '1'"), unittest_job.index('steps:'), 'job-level env, not a step env')
+        # a separate step would run the matrix a second time: it is covered by the agents-init discovery below
+        self.assertNotIn('test_upgrade_matrix', text)
+        self.assertIn('python -m unittest discover -s plugins/agents-init/skills/agents-init/scripts -v', unittest_job)
+        scripts = root / 'plugins/agents-init/skills/agents-init/scripts'
+        self.assertTrue((scripts / 'test_upgrade_matrix.py').is_file(), 'the discovery (pattern test*.py) must still find the matrix')
