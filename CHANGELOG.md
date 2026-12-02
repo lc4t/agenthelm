@@ -1,5 +1,53 @@
 # 更新记录
 
+<!-- release-plan:start -->
+## 2026-12-02 — agenthelm 6.17.0
+
+### agent-pack 1.17.0
+
+- confirm 为 quiet 或 digest 时，会话开始在待确认候选 ≥ 1 条就给一行可见汇总（仍按 reminder_repeat_hours 限频），不再受 5 条或 7 天的阈值限制；nudge status 显示询问节流（inbox gate）的状态与累计被节流次数。
+- Antigravity 的插件列表读不到或形状不认识时，install 与 update 预览按「状态未知」处理，不再写「没有需要更新的内容」；只有 [] 才算没有插件。
+- Claude 的 settings 把 agenthelm 市场固定在旧 tag 时，check 不再建议仍指向旧 tag 的命令，改为给出改 ref、重新 marketplace add、再 update 的文字步骤（next_command 为 null）。
+- 内容刷新的提示改为指向真正能完成该操作的入口：有内容锁的项目指向 update --only content，没有内容锁的项目指向 fix update-content（原提示在无锁项目里指向一条不处理它的命令）；语言切换后的提示只指向 fix update-content；fix 与 init_project.py --mode refresh 的帮助注明推荐入口；agenthelm --help 现在列出 nudge。不改变任何命令、参数与退出码。
+- 清理没有任何引用的内部定义与翻译目录里已无调用的键；不改变任何命令的行为与输出。
+- agent-pack 与 project-orchestrator 的 SKILL.md 删除指向本仓库不存在的 tools/agent-bootstrap 与 tools/agent-pack/ 的引用，改为指向 agent-pack 自身的 MCP 与命令；不改行为，无需任何操作。
+- 新增 credential_env_file 的 user:<名称> 写法：密钥放在用户级目录，多个项目共用；launcher 只注入条目引用到的键。
+- doctor 对 stdio MCP 的启动命令给出本机 PATH 提示（仅提示，不改 ok 与退出码）。
+
+### agents-init 6.11.1
+
+- 内容刷新的提示改为指向真正能完成该操作的入口：有内容锁的项目指向 update --only content，没有内容锁的项目指向 fix update-content（原提示在无锁项目里指向一条不处理它的命令）；语言切换后的提示只指向 fix update-content；fix 与 init_project.py --mode refresh 的帮助注明推荐入口；agenthelm --help 现在列出 nudge。不改变任何命令、参数与退出码。
+- 清理没有任何引用的内部定义与翻译目录里已无调用的键；不改变任何命令的行为与输出。
+- 新增渐进式加载分层约定（常驻层、触发层、查证层与“内容放哪一层”对照，附中英文稿），并用测试限制新建项目 AGENTS.md 的体积与小节行数；不改模板，既有项目无需任何操作。
+- 启动层超出预算时，memory.py check 的 startup-too-large 问题附带 detail：每个启动文件的字节数与占比、最大的章节，以及有证据的可迁出候选；新增 check --output text 以文字列出，health 的记忆项指出最大章节与下一步。未超限时输出不变，不修改任何文件。
+- Case 状态权威与索引的契约写入 Case 工作目录文档：项目自有 Case 工具的权威应是能随项目同步的文本记录，数据库只作可重建的索引；Project Profile 增加可选的 work.case.state（authority、index、rebuild、verify）声明，既有项目不受影响。
+
+### opinion-manager 0.8.0
+
+- confirm 为 quiet 或 digest 时，会话开始在待确认候选 ≥ 1 条就给一行可见汇总（仍按 reminder_repeat_hours 限频），不再受 5 条或 7 天的阈值限制；nudge status 显示询问节流（inbox gate）的状态与累计被节流次数。
+- inbox adopt 新增 --apply --shown：工具自己核对展示快照、冲突、阻塞与纯追加，全部满足才一步写入并读回，并返回差异、上一版 Profile 与回退命令；任一不满足则零写入，返回 needs-confirmation、原因与完整预览，仍走 --apply --confirm。协议的采纳说明改为先用 --shown。不带新标志的 adopt 行为不变。
+- opinion 收件箱新增 inbox ask：把询问节流、取候选、记账与展示快照合成一个原子命令，被限制时只返回 silent、不给候选清单；inbox add 的返回带 ask_hint；协议的 ask / digest 改为只调用 inbox ask；gate 对未来时间戳设上限；inbox exposure 并列报告 ask-state.json。旧的 gate、list、present 三步仍可用。
+
+### project-orchestrator 1.15.0
+
+- 内容刷新的提示改为指向真正能完成该操作的入口：有内容锁的项目指向 update --only content，没有内容锁的项目指向 fix update-content（原提示在无锁项目里指向一条不处理它的命令）；语言切换后的提示只指向 fix update-content；fix 与 init_project.py --mode refresh 的帮助注明推荐入口；agenthelm --help 现在列出 nudge。不改变任何命令、参数与退出码。
+- 清理没有任何引用的内部定义与翻译目录里已无调用的键；不改变任何命令的行为与输出。
+- agent-pack 与 project-orchestrator 的 SKILL.md 删除指向本仓库不存在的 tools/agent-bootstrap 与 tools/agent-pack/ 的引用，改为指向 agent-pack 自身的 MCP 与命令；不改行为，无需任何操作。
+- 启动层超出预算时，memory.py check 的 startup-too-large 问题附带 detail：每个启动文件的字节数与占比、最大的章节，以及有证据的可迁出候选；新增 check --output text 以文字列出，health 的记忆项指出最大章节与下一步。未超限时输出不变，不修改任何文件。
+- Case 状态权威与索引的契约写入 Case 工作目录文档：项目自有 Case 工具的权威应是能随项目同步的文本记录，数据库只作可重建的索引；Project Profile 增加可选的 work.case.state（authority、index、rebuild、verify）声明，既有项目不受影响。
+- health 新增 Case 状态位置检查：项目在 Profile 声明 work.case.state.authority 后，权威路径在项目外、被 Git 忽略且未跟踪、经符号链接指向项目外、是 SQLite 等二进制数据库，或与索引路径重叠时给出提示（只读，不修改任何文件，被 Git 忽略的提示可用 fix --skip 记录决定）；未声明该字段的项目 health 输出不变。
+
+### suite 6.17.0
+
+- Claude 的 settings 把 agenthelm 市场固定在旧 tag 时，check 不再建议仍指向旧 tag 的命令，改为给出改 ref、重新 marketplace add、再 update 的文字步骤（next_command 为 null）。
+- README 与 INSTALL 把 npx 安装放在最前面作为主路径，其余客户端的安装方式收进「按客户端」折叠段；所有命令与说明保留，无需任何操作。
+- 发布元数据门禁新增检查：四份运行时英文译文目录（locale/en.json）必须存在且为非空 JSON 对象。
+- 新增译文术语一致性检查：同一中文原文在四份英文目录里的译文出现新的分歧时测试失败（现有分歧登记在 tests/i18n-policy.json）。
+- tag_matrix 新增 --baseline-from-migrations：由 latest.json 与 release/migrations.json 生成全量基线；窗口化文件被当作基线时给出警告，并更新 README 示例。
+- 新增渐进式加载分层约定（常驻层、触发层、查证层与“内容放哪一层”对照，附中英文稿），并用测试限制新建项目 AGENTS.md 的体积与小节行数；不改模板，既有项目无需任何操作。
+<!-- release-plan:end -->
+
+
 ## 2026-11-30 — agenthelm 6.16.0
 
 ### agent-pack 1.16.0

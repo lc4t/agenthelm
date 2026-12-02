@@ -2,14 +2,14 @@
   "schema": 1,
   "marketplace": "agenthelm",
   "repository": "https://github.com/lc4t/agenthelm",
-  "released_at": "2026-11-30",
+  "released_at": "2026-12-02",
   "plugins": {
     "agent-pack": {
-      "version": "1.16.0",
+      "version": "1.17.0",
       "source": "./plugins/agent-pack"
     },
     "agents-init": {
-      "version": "6.11.0",
+      "version": "6.11.1",
       "source": "./plugins/agents-init",
       "content": {
         "agents-init/project-contract": {
@@ -23,7 +23,7 @@
       }
     },
     "opinion-manager": {
-      "version": "0.7.1",
+      "version": "0.8.0",
       "source": "./plugins/opinion-manager",
       "content": {
         "opinion-manager/catalog": {
@@ -33,7 +33,7 @@
       }
     },
     "project-orchestrator": {
-      "version": "1.14.0",
+      "version": "1.15.0",
       "source": "./plugins/project-orchestrator",
       "content": {
         "project-orchestrator/case-template": {
@@ -170,15 +170,7 @@
       "to": "1.15.0",
       "change_kind": "code",
       "breaking": false,
-      "date": "2026-11-24",
-      "summary": "候选版场景下，runtime status 提示的下一条命令带上 --latest。; check 发现重复的 Skill / MCP 分组时，追加一行提示 inventory、dedupe、relocate。; Cursor 没有发布信息时，check 的末行不再写“全部为最新”，改为明确说无法判断。; 新增客户端 Antigravity（agy）：只靠一份驱动声明、夹具和随包的 hooks.json 与 mcp_config.json 接入。install、update（卸载后重装）、check、sync、nudge hook、inventory、doctor 认识 agy；不在默认客户端集合里，须 --client agy。; 修正 Antigravity（agy）的 hook：按官方文档的载荷键（workspacePaths、conversationId）找项目目录与会话，Stop 改用 {\"decision\":\"continue\"} 输出；既有客户端的 hook 行为不变。; install、update 与旧安装清理改为读客户端的分发声明：命令步骤、已装插件状态的读取方式与每客户端文案进入声明；既有三个客户端的输出不变。; 内置客户端声明改为数据文件，行为不变。; 新增已弃用的 Gemini CLI 客户端声明（gemini，不在默认集合，须 --client gemini 或 --client all 点名）：install / update 用其 extensions install / uninstall 命令，该命令会向你索取文件夹信任确认，--apply 时直接使用你的终端，agenthelm 不代答、不转发、不绕过，没有终端时不启动命令；新增只读的已装扩展状态读取（~/.gemini/extensions）。本版发布包没有随包提供 Gemini 要求的 gemini-extension.json，不带 --source 的安装会在预览里受阻；真实 Gemini CLI 的行为尚未在本版验证。既有 claude / codex / cursor 的输出不变。; nudge 与 hook 输出改读客户端声明：事件名映射、输出格式、停止提示默认值与旧安装的载荷嗅探都来自 drivers/*.json，既有三个客户端的输出不变。; 客户端读取侧改为读驱动声明：优先级、读取格式与受管条目进入声明；0 字节的 MCP 配置文件不再被判为损坏。; 同级插件的查找统一为一个解析函数：已装用户级运行时时，优先于客户端缓存里的副本。; sync 的写入侧改读客户端声明：包目的地、MCP 写入格式与选项、Codex 的 TOML 写入与残留清理、Cursor 的请求头写法、作用域与遮蔽发现都进入声明；既有三个客户端写出的文件与输出不变。; 各插件的英文目录改为按键排序，并行新增文案的分支合并时不再冲突；加载出的译文不变。; check 能读取 latest.json 的迁移窗口：落后很多版本时按需取全量迁移说明，取不到时明确提示并按可能不兼容处理；不兼容步骤缺摘要时不再显示 None。",
-      "summary_en": "In a candidate (-rc.N) scenario, the next command that runtime status suggests carries --latest.; When check finds duplicate Skill / MCP groups, it adds one line pointing at inventory, dedupe and relocate.; When Cursor has no release information, the last line of check no longer says everything is up to date; it says it cannot tell.; Antigravity (agy) is a declared client: one driver declaration, fixtures and the shipped hooks.json and mcp_config.json. install, update (uninstall then reinstall), check, sync, nudge hook, inventory and doctor know agy; it is not in the default client set, name it with --client agy.; Fix the Antigravity (agy) hooks: find the project and the conversation from the documented payload keys (workspacePaths, conversationId) and answer Stop with a {\"decision\":\"continue\"} output; the hooks of the existing clients are unchanged.; install, update and legacy cleanup now follow the client distribution declarations: command steps, how installed plugins are read and per-client wording are declared data; the output for the existing three clients is unchanged.; Built-in client declarations are now data files; behavior is unchanged.; Adds a declaration for Gemini CLI as a deprecated client (gemini, outside the default set: name it with --client gemini or --client all). install / update use its extensions install / uninstall commands; that command asks you to confirm folder trust, so --apply hands it your terminal and agenthelm does not answer, forward or bypass the question, and does not start the command without a terminal. Adds read-only reading of installed extensions (~/.gemini/extensions). This release does not ship the gemini-extension.json that Gemini requires, so an install without --source is blocked in the preview; the behaviour of the real Gemini CLI is not verified in this version. Output for the existing claude / codex / cursor clients is unchanged.; The nudge and hook output now follow the client declarations: event names, output formats, stop-prompt defaults and the legacy payload sniffing come from drivers/*.json; output for the three existing clients is unchanged.; The read side now follows the client driver declarations: precedence, read formats and managed entries are declared data, and a 0-byte MCP configuration file is no longer reported as corrupt.; Sibling plugins are now found by one resolver; an installed user-level runtime is preferred over client-cache copies.; The write side of sync now follows the client declarations: package destinations, the MCP write format and its options, Codex TOML writing and residual cleanup, the Cursor headers form, and scope and shadowing findings are declared data; the files and output written for the existing three clients are unchanged.; The plugins' English catalogs are now sorted by key, so branches that add messages in parallel merge without conflicts; the loaded translations are unchanged.; check reads the latest.json migration window: when far behind it fetches the full migration notes, and when they are unavailable it says so and treats the update as possibly incompatible; a breaking step without a summary no longer shows None.",
-      "declaration": 2,
-      "actions": [],
-      "user_action_required": [],
-      "touches": [],
-      "template_changes": [],
-      "default_for_existing": "on"
+      "date": "2026-11-24"
     },
     {
       "plugin": "agents-init",
@@ -186,17 +178,7 @@
       "to": "6.11.0",
       "change_kind": "code",
       "breaking": false,
-      "date": "2026-11-24",
-      "summary": "refresh 与 entry 在 private/.gitignore 是另一种语言的工具原文时，预览中列出并在 --apply 时先备份再换成项目文件语言的版本；check 给出信息级提示。; check 在 Profile 与内容锁记录的渲染输入不一致时给出提示（信息级，不影响退出码）。; agents-init 的拒绝与回滚提示全部走翻译：中文界面显示中文，英文界面输出不变。; 各插件的英文目录改为按键排序，并行新增文案的分支合并时不再冲突；加载出的译文不变。",
-      "summary_en": "refresh and entry list a private/.gitignore that holds the tool's text in the other language and, on --apply, back it up and replace it with the project file language's version; check reports it as information.; check now reports when the Profile no longer matches the render inputs recorded in the content lock (information only, exit code unchanged).; agents-init refusal and rollback messages now go through translation: Chinese in the Chinese interface, unchanged text in English.; The plugins' English catalogs are now sorted by key, so branches that add messages in parallel merge without conflicts; the loaded translations are unchanged.",
-      "declaration": 2,
-      "actions": [],
-      "user_action_required": [],
-      "touches": [
-        "private/.gitignore"
-      ],
-      "template_changes": [],
-      "default_for_existing": "on"
+      "date": "2026-11-24"
     },
     {
       "plugin": "opinion-manager",
@@ -204,15 +186,7 @@
       "to": "0.7.1",
       "change_kind": "code",
       "breaking": false,
-      "date": "2026-11-24",
-      "summary": "各插件的英文目录改为按键排序，并行新增文案的分支合并时不再冲突；加载出的译文不变。",
-      "summary_en": "The plugins' English catalogs are now sorted by key, so branches that add messages in parallel merge without conflicts; the loaded translations are unchanged.",
-      "declaration": 2,
-      "actions": [],
-      "user_action_required": [],
-      "touches": [],
-      "template_changes": [],
-      "default_for_existing": "on"
+      "date": "2026-11-24"
     },
     {
       "plugin": "project-orchestrator",
@@ -220,15 +194,7 @@
       "to": "1.13.0",
       "change_kind": "code",
       "breaking": false,
-      "date": "2026-11-24",
-      "summary": "修复更新内容预览在英文界面下“默认”与动作之间缺空格（defaultkeep your version）。; 项目工具超时时报告「写入结果未知」，与启动失败区分，不再当作没有写入。; 各插件的英文目录改为按键排序，并行新增文案的分支合并时不再冲突；加载出的译文不变。",
-      "summary_en": "Fix the missing separator between the default marker and the action in the English update-content preview (defaultkeep your version).; A project tool that times out is reported as an unknown write outcome, distinct from a failure to start, instead of being treated as not written.; The plugins' English catalogs are now sorted by key, so branches that add messages in parallel merge without conflicts; the loaded translations are unchanged.",
-      "declaration": 2,
-      "actions": [],
-      "user_action_required": [],
-      "touches": [],
-      "template_changes": [],
-      "default_for_existing": "on"
+      "date": "2026-11-24"
     },
     {
       "plugin": "agent-pack",
@@ -559,15 +525,85 @@
       "date": "2026-11-01",
       "summary": "rc.3 输出整理：project health 把同类建议合并（同步盘 + 本机专属目录一条，各客户端插件版本不一致一条，--details 展开）；fix…",
       "actions": []
+    },
+    {
+      "plugin": "agent-pack",
+      "from": "1.16.0",
+      "to": "1.17.0",
+      "change_kind": "code",
+      "breaking": false,
+      "date": "2026-12-02",
+      "summary": "confirm 为 quiet 或 digest 时，会话开始在待确认候选 ≥ 1 条就给一行可见汇总（仍按 reminder_repeat_hours 限频），不再受 5 条或 7 天的阈值限制；nudge status 显示询问节流（inbox gate）的状态与累计被节流次数。; Antigravity 的插件列表读不到或形状不认识时，install 与 update 预览按「状态未知」处理，不再写「没有需要更新的内容」；只有 [] 才算没有插件。; Claude 的 settings 把 agenthelm 市场固定在旧 tag 时，check 不再建议仍指向旧 tag 的命令，改为给出改 ref、重新 marketplace add、再 update 的文字步骤（next_command 为 null）。; 内容刷新的提示改为指向真正能完成该操作的入口：有内容锁的项目指向 update --only content，没有内容锁的项目指向 fix update-content（原提示在无锁项目里指向一条不处理它的命令）；语言切换后的提示只指向 fix update-content；fix 与 init_project.py --mode refresh 的帮助注明推荐入口；agenthelm --help 现在列出 nudge。不改变任何命令、参数与退出码。; 清理没有任何引用的内部定义与翻译目录里已无调用的键；不改变任何命令的行为与输出。; agent-pack 与 project-orchestrator 的 SKILL.md 删除指向本仓库不存在的 tools/agent-bootstrap 与 tools/agent-pack/ 的引用，改为指向 agent-pack 自身的 MCP 与命令；不改行为，无需任何操作。; 新增 credential_env_file 的 user:<名称> 写法：密钥放在用户级目录，多个项目共用；launcher 只注入条目引用到的键。; doctor 对 stdio MCP 的启动命令给出本机 PATH 提示（仅提示，不改 ok 与退出码）。",
+      "summary_en": "With confirm set to quiet or digest, session start now shows a one-line visible summary as soon as one candidate is pending (still limited by reminder_repeat_hours) instead of waiting for the 5-candidate or 7-day threshold; nudge status shows the ask-throttle (inbox gate) state and how many asks were throttled.; When Antigravity's plugin list cannot be read or has an unrecognised shape, the install and update previews treat the state as unknown instead of saying there is nothing to update; only [] means no plugins.; When Claude's settings pin the agenthelm marketplace to an older tag, check no longer suggests a command that still targets the old tag; it gives text steps (edit the ref, marketplace add, then update) and next_command is null.; Content-refresh hints now point at the entry that can do the job: update --only content for projects with a content lock, fix update-content for projects without one (the old hint offered a command that does nothing there); the language-switch hint names one entry; the help of fix and init_project.py --mode refresh names the recommended entry; agenthelm --help now lists nudge. No command, option or exit code changes.; Remove internal definitions nothing references and translation-catalog keys no code looks up; no command changes behaviour or output.; Drop the references in the agent-pack and project-orchestrator SKILL.md files to tools/agent-bootstrap and tools/agent-pack/, which do not exist in this repository, and point to agent-pack's own MCP tools and commands instead; no behavior change and no action needed.; Add credential_env_file \"user:<name>\": keep credentials in a per-user directory shared by projects; the launcher injects only the keys an entry references.; doctor now hints when a stdio MCP command is not on this machine's PATH (advisory; ok and the exit code are unchanged).",
+      "declaration": 2,
+      "actions": [],
+      "user_action_required": [],
+      "touches": [
+        "credential_env_file"
+      ],
+      "template_changes": [],
+      "default_for_existing": "on"
+    },
+    {
+      "plugin": "agents-init",
+      "from": "6.11.0",
+      "to": "6.11.1",
+      "change_kind": "code",
+      "breaking": false,
+      "date": "2026-12-02",
+      "summary": "内容刷新的提示改为指向真正能完成该操作的入口：有内容锁的项目指向 update --only content，没有内容锁的项目指向 fix update-content（原提示在无锁项目里指向一条不处理它的命令）；语言切换后的提示只指向 fix update-content；fix 与 init_project.py --mode refresh 的帮助注明推荐入口；agenthelm --help 现在列出 nudge。不改变任何命令、参数与退出码。; 清理没有任何引用的内部定义与翻译目录里已无调用的键；不改变任何命令的行为与输出。; 新增渐进式加载分层约定（常驻层、触发层、查证层与“内容放哪一层”对照，附中英文稿），并用测试限制新建项目 AGENTS.md 的体积与小节行数；不改模板，既有项目无需任何操作。; 启动层超出预算时，memory.py check 的 startup-too-large 问题附带 detail：每个启动文件的字节数与占比、最大的章节，以及有证据的可迁出候选；新增 check --output text 以文字列出，health 的记忆项指出最大章节与下一步。未超限时输出不变，不修改任何文件。; Case 状态权威与索引的契约写入 Case 工作目录文档：项目自有 Case 工具的权威应是能随项目同步的文本记录，数据库只作可重建的索引；Project Profile 增加可选的 work.case.state（authority、index、rebuild、verify）声明，既有项目不受影响。",
+      "summary_en": "Content-refresh hints now point at the entry that can do the job: update --only content for projects with a content lock, fix update-content for projects without one (the old hint offered a command that does nothing there); the language-switch hint names one entry; the help of fix and init_project.py --mode refresh names the recommended entry; agenthelm --help now lists nudge. No command, option or exit code changes.; Remove internal definitions nothing references and translation-catalog keys no code looks up; no command changes behaviour or output.; Add the progressive-disclosure layering convention (resident, triggered and verify-on-demand layers, with a table of which layer holds what, in Chinese and English) and a test that limits the size and per-section line count of a new project's AGENTS.md; the template is unchanged and existing projects need no action.; When the startup layer is over budget, the startup-too-large problem of memory.py check now carries a detail: the bytes and share of each startup file, the largest sections and candidates to move out that have clear evidence. check --output text prints it as text, and the memory item of health names the largest section and the next step. Output is unchanged when the budget is met, and no file is modified.; The contract for Case state authority and index is documented in the Case workspace reference: a project's own Case tool keeps its authority in a text record that syncs with the project, and a database is only a rebuildable index. The Project Profile gains an optional work.case.state declaration (authority, index, rebuild, verify); existing projects are unaffected.",
+      "declaration": 2,
+      "actions": [],
+      "user_action_required": [],
+      "touches": [
+        "work.case.state"
+      ],
+      "template_changes": [],
+      "default_for_existing": "on"
+    },
+    {
+      "plugin": "opinion-manager",
+      "from": "0.7.1",
+      "to": "0.8.0",
+      "change_kind": "code",
+      "breaking": false,
+      "date": "2026-12-02",
+      "summary": "confirm 为 quiet 或 digest 时，会话开始在待确认候选 ≥ 1 条就给一行可见汇总（仍按 reminder_repeat_hours 限频），不再受 5 条或 7 天的阈值限制；nudge status 显示询问节流（inbox gate）的状态与累计被节流次数。; inbox adopt 新增 --apply --shown：工具自己核对展示快照、冲突、阻塞与纯追加，全部满足才一步写入并读回，并返回差异、上一版 Profile 与回退命令；任一不满足则零写入，返回 needs-confirmation、原因与完整预览，仍走 --apply --confirm。协议的采纳说明改为先用 --shown。不带新标志的 adopt 行为不变。; opinion 收件箱新增 inbox ask：把询问节流、取候选、记账与展示快照合成一个原子命令，被限制时只返回 silent、不给候选清单；inbox add 的返回带 ask_hint；协议的 ask / digest 改为只调用 inbox ask；gate 对未来时间戳设上限；inbox exposure 并列报告 ask-state.json。旧的 gate、list、present 三步仍可用。",
+      "summary_en": "With confirm set to quiet or digest, session start now shows a one-line visible summary as soon as one candidate is pending (still limited by reminder_repeat_hours) instead of waiting for the 5-candidate or 7-day threshold; nudge status shows the ask-throttle (inbox gate) state and how many asks were throttled.; inbox adopt gains --apply --shown: the tool itself checks the shown snapshots, conflicts, blocks and pure append, writes and reads back in one step only when all hold, and returns the diff, the previous Profile and the rollback commands; otherwise it writes nothing and returns needs-confirmation with the reasons and the full preview, and --apply --confirm still applies. The protocol now tells the agent to try --shown first. adopt without the new flag behaves as before.; The opinion inbox gains inbox ask, one atomic command that throttles, picks the candidates, records the ask and the shown snapshot, and returns only silent, without a candidate list, when throttled; inbox add returns an ask_hint; the ask and digest protocols now call only inbox ask; gate caps a future timestamp; inbox exposure reports ask-state.json alongside the inbox. The old gate, list and present steps still work.",
+      "declaration": 2,
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "template_changes": [],
+      "default_for_existing": "on"
+    },
+    {
+      "plugin": "project-orchestrator",
+      "from": "1.14.0",
+      "to": "1.15.0",
+      "change_kind": "code",
+      "breaking": false,
+      "date": "2026-12-02",
+      "summary": "内容刷新的提示改为指向真正能完成该操作的入口：有内容锁的项目指向 update --only content，没有内容锁的项目指向 fix update-content（原提示在无锁项目里指向一条不处理它的命令）；语言切换后的提示只指向 fix update-content；fix 与 init_project.py --mode refresh 的帮助注明推荐入口；agenthelm --help 现在列出 nudge。不改变任何命令、参数与退出码。; 清理没有任何引用的内部定义与翻译目录里已无调用的键；不改变任何命令的行为与输出。; agent-pack 与 project-orchestrator 的 SKILL.md 删除指向本仓库不存在的 tools/agent-bootstrap 与 tools/agent-pack/ 的引用，改为指向 agent-pack 自身的 MCP 与命令；不改行为，无需任何操作。; 启动层超出预算时，memory.py check 的 startup-too-large 问题附带 detail：每个启动文件的字节数与占比、最大的章节，以及有证据的可迁出候选；新增 check --output text 以文字列出，health 的记忆项指出最大章节与下一步。未超限时输出不变，不修改任何文件。; Case 状态权威与索引的契约写入 Case 工作目录文档：项目自有 Case 工具的权威应是能随项目同步的文本记录，数据库只作可重建的索引；Project Profile 增加可选的 work.case.state（authority、index、rebuild、verify）声明，既有项目不受影响。; health 新增 Case 状态位置检查：项目在 Profile 声明 work.case.state.authority 后，权威路径在项目外、被 Git 忽略且未跟踪、经符号链接指向项目外、是 SQLite 等二进制数据库，或与索引路径重叠时给出提示（只读，不修改任何文件，被 Git 忽略的提示可用 fix --skip 记录决定）；未声明该字段的项目 health 输出不变。",
+      "summary_en": "Content-refresh hints now point at the entry that can do the job: update --only content for projects with a content lock, fix update-content for projects without one (the old hint offered a command that does nothing there); the language-switch hint names one entry; the help of fix and init_project.py --mode refresh names the recommended entry; agenthelm --help now lists nudge. No command, option or exit code changes.; Remove internal definitions nothing references and translation-catalog keys no code looks up; no command changes behaviour or output.; Drop the references in the agent-pack and project-orchestrator SKILL.md files to tools/agent-bootstrap and tools/agent-pack/, which do not exist in this repository, and point to agent-pack's own MCP tools and commands instead; no behavior change and no action needed.; When the startup layer is over budget, the startup-too-large problem of memory.py check now carries a detail: the bytes and share of each startup file, the largest sections and candidates to move out that have clear evidence. check --output text prints it as text, and the memory item of health names the largest section and the next step. Output is unchanged when the budget is met, and no file is modified.; The contract for Case state authority and index is documented in the Case workspace reference: a project's own Case tool keeps its authority in a text record that syncs with the project, and a database is only a rebuildable index. The Project Profile gains an optional work.case.state declaration (authority, index, rebuild, verify); existing projects are unaffected.; health gains a Case state location check: once a project declares work.case.state.authority in its Profile, it flags an authority that is outside the project, ignored by Git and untracked, reached through a symlink out of the project, a binary database such as SQLite, or overlapping the index path (read-only, never modifies files; the Git-ignored notice can be silenced with fix --skip). health output for projects that do not declare the field is unchanged.",
+      "declaration": 2,
+      "actions": [],
+      "user_action_required": [],
+      "touches": [
+        "work.case.state"
+      ],
+      "template_changes": [],
+      "default_for_existing": "on"
     }
   ],
   "migrations_window": {
     "schema": 1,
     "floor": {
-      "agent-pack": "1.14.0",
-      "agents-init": "6.10.0",
-      "opinion-manager": "0.7.0",
-      "project-orchestrator": "1.12.0"
+      "agent-pack": "1.15.0",
+      "agents-init": "6.11.0",
+      "opinion-manager": "0.7.1",
+      "project-orchestrator": "1.13.0"
     },
     "full": "release/migrations.json"
   }

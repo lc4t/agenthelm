@@ -1290,5 +1290,75 @@
     "touches": [],
     "default_for_existing": "on",
     "template_changes": []
+  },
+  {
+    "plugin": "agent-pack",
+    "from": "1.16.0",
+    "to": "1.17.0",
+    "change_kind": "code",
+    "breaking": false,
+    "date": "2026-12-02",
+    "summary": "confirm 为 quiet 或 digest 时，会话开始在待确认候选 ≥ 1 条就给一行可见汇总（仍按 reminder_repeat_hours 限频），不再受 5 条或 7 天的阈值限制；nudge status 显示询问节流（inbox gate）的状态与累计被节流次数。; Antigravity 的插件列表读不到或形状不认识时，install 与 update 预览按「状态未知」处理，不再写「没有需要更新的内容」；只有 [] 才算没有插件。; Claude 的 settings 把 agenthelm 市场固定在旧 tag 时，check 不再建议仍指向旧 tag 的命令，改为给出改 ref、重新 marketplace add、再 update 的文字步骤（next_command 为 null）。; 内容刷新的提示改为指向真正能完成该操作的入口：有内容锁的项目指向 update --only content，没有内容锁的项目指向 fix update-content（原提示在无锁项目里指向一条不处理它的命令）；语言切换后的提示只指向 fix update-content；fix 与 init_project.py --mode refresh 的帮助注明推荐入口；agenthelm --help 现在列出 nudge。不改变任何命令、参数与退出码。; 清理没有任何引用的内部定义与翻译目录里已无调用的键；不改变任何命令的行为与输出。; agent-pack 与 project-orchestrator 的 SKILL.md 删除指向本仓库不存在的 tools/agent-bootstrap 与 tools/agent-pack/ 的引用，改为指向 agent-pack 自身的 MCP 与命令；不改行为，无需任何操作。; 新增 credential_env_file 的 user:<名称> 写法：密钥放在用户级目录，多个项目共用；launcher 只注入条目引用到的键。; doctor 对 stdio MCP 的启动命令给出本机 PATH 提示（仅提示，不改 ok 与退出码）。",
+    "summary_en": "With confirm set to quiet or digest, session start now shows a one-line visible summary as soon as one candidate is pending (still limited by reminder_repeat_hours) instead of waiting for the 5-candidate or 7-day threshold; nudge status shows the ask-throttle (inbox gate) state and how many asks were throttled.; When Antigravity's plugin list cannot be read or has an unrecognised shape, the install and update previews treat the state as unknown instead of saying there is nothing to update; only [] means no plugins.; When Claude's settings pin the agenthelm marketplace to an older tag, check no longer suggests a command that still targets the old tag; it gives text steps (edit the ref, marketplace add, then update) and next_command is null.; Content-refresh hints now point at the entry that can do the job: update --only content for projects with a content lock, fix update-content for projects without one (the old hint offered a command that does nothing there); the language-switch hint names one entry; the help of fix and init_project.py --mode refresh names the recommended entry; agenthelm --help now lists nudge. No command, option or exit code changes.; Remove internal definitions nothing references and translation-catalog keys no code looks up; no command changes behaviour or output.; Drop the references in the agent-pack and project-orchestrator SKILL.md files to tools/agent-bootstrap and tools/agent-pack/, which do not exist in this repository, and point to agent-pack's own MCP tools and commands instead; no behavior change and no action needed.; Add credential_env_file \"user:<name>\": keep credentials in a per-user directory shared by projects; the launcher injects only the keys an entry references.; doctor now hints when a stdio MCP command is not on this machine's PATH (advisory; ok and the exit code are unchanged).",
+    "declaration": 2,
+    "actions": [],
+    "user_action_required": [],
+    "touches": [
+      "credential_env_file"
+    ],
+    "template_changes": [],
+    "default_for_existing": "on"
+  },
+  {
+    "plugin": "agents-init",
+    "from": "6.11.0",
+    "to": "6.11.1",
+    "change_kind": "code",
+    "breaking": false,
+    "date": "2026-12-02",
+    "summary": "内容刷新的提示改为指向真正能完成该操作的入口：有内容锁的项目指向 update --only content，没有内容锁的项目指向 fix update-content（原提示在无锁项目里指向一条不处理它的命令）；语言切换后的提示只指向 fix update-content；fix 与 init_project.py --mode refresh 的帮助注明推荐入口；agenthelm --help 现在列出 nudge。不改变任何命令、参数与退出码。; 清理没有任何引用的内部定义与翻译目录里已无调用的键；不改变任何命令的行为与输出。; 新增渐进式加载分层约定（常驻层、触发层、查证层与“内容放哪一层”对照，附中英文稿），并用测试限制新建项目 AGENTS.md 的体积与小节行数；不改模板，既有项目无需任何操作。; 启动层超出预算时，memory.py check 的 startup-too-large 问题附带 detail：每个启动文件的字节数与占比、最大的章节，以及有证据的可迁出候选；新增 check --output text 以文字列出，health 的记忆项指出最大章节与下一步。未超限时输出不变，不修改任何文件。; Case 状态权威与索引的契约写入 Case 工作目录文档：项目自有 Case 工具的权威应是能随项目同步的文本记录，数据库只作可重建的索引；Project Profile 增加可选的 work.case.state（authority、index、rebuild、verify）声明，既有项目不受影响。",
+    "summary_en": "Content-refresh hints now point at the entry that can do the job: update --only content for projects with a content lock, fix update-content for projects without one (the old hint offered a command that does nothing there); the language-switch hint names one entry; the help of fix and init_project.py --mode refresh names the recommended entry; agenthelm --help now lists nudge. No command, option or exit code changes.; Remove internal definitions nothing references and translation-catalog keys no code looks up; no command changes behaviour or output.; Add the progressive-disclosure layering convention (resident, triggered and verify-on-demand layers, with a table of which layer holds what, in Chinese and English) and a test that limits the size and per-section line count of a new project's AGENTS.md; the template is unchanged and existing projects need no action.; When the startup layer is over budget, the startup-too-large problem of memory.py check now carries a detail: the bytes and share of each startup file, the largest sections and candidates to move out that have clear evidence. check --output text prints it as text, and the memory item of health names the largest section and the next step. Output is unchanged when the budget is met, and no file is modified.; The contract for Case state authority and index is documented in the Case workspace reference: a project's own Case tool keeps its authority in a text record that syncs with the project, and a database is only a rebuildable index. The Project Profile gains an optional work.case.state declaration (authority, index, rebuild, verify); existing projects are unaffected.",
+    "declaration": 2,
+    "actions": [],
+    "user_action_required": [],
+    "touches": [
+      "work.case.state"
+    ],
+    "template_changes": [],
+    "default_for_existing": "on"
+  },
+  {
+    "plugin": "opinion-manager",
+    "from": "0.7.1",
+    "to": "0.8.0",
+    "change_kind": "code",
+    "breaking": false,
+    "date": "2026-12-02",
+    "summary": "confirm 为 quiet 或 digest 时，会话开始在待确认候选 ≥ 1 条就给一行可见汇总（仍按 reminder_repeat_hours 限频），不再受 5 条或 7 天的阈值限制；nudge status 显示询问节流（inbox gate）的状态与累计被节流次数。; inbox adopt 新增 --apply --shown：工具自己核对展示快照、冲突、阻塞与纯追加，全部满足才一步写入并读回，并返回差异、上一版 Profile 与回退命令；任一不满足则零写入，返回 needs-confirmation、原因与完整预览，仍走 --apply --confirm。协议的采纳说明改为先用 --shown。不带新标志的 adopt 行为不变。; opinion 收件箱新增 inbox ask：把询问节流、取候选、记账与展示快照合成一个原子命令，被限制时只返回 silent、不给候选清单；inbox add 的返回带 ask_hint；协议的 ask / digest 改为只调用 inbox ask；gate 对未来时间戳设上限；inbox exposure 并列报告 ask-state.json。旧的 gate、list、present 三步仍可用。",
+    "summary_en": "With confirm set to quiet or digest, session start now shows a one-line visible summary as soon as one candidate is pending (still limited by reminder_repeat_hours) instead of waiting for the 5-candidate or 7-day threshold; nudge status shows the ask-throttle (inbox gate) state and how many asks were throttled.; inbox adopt gains --apply --shown: the tool itself checks the shown snapshots, conflicts, blocks and pure append, writes and reads back in one step only when all hold, and returns the diff, the previous Profile and the rollback commands; otherwise it writes nothing and returns needs-confirmation with the reasons and the full preview, and --apply --confirm still applies. The protocol now tells the agent to try --shown first. adopt without the new flag behaves as before.; The opinion inbox gains inbox ask, one atomic command that throttles, picks the candidates, records the ask and the shown snapshot, and returns only silent, without a candidate list, when throttled; inbox add returns an ask_hint; the ask and digest protocols now call only inbox ask; gate caps a future timestamp; inbox exposure reports ask-state.json alongside the inbox. The old gate, list and present steps still work.",
+    "declaration": 2,
+    "actions": [],
+    "user_action_required": [],
+    "touches": [],
+    "template_changes": [],
+    "default_for_existing": "on"
+  },
+  {
+    "plugin": "project-orchestrator",
+    "from": "1.14.0",
+    "to": "1.15.0",
+    "change_kind": "code",
+    "breaking": false,
+    "date": "2026-12-02",
+    "summary": "内容刷新的提示改为指向真正能完成该操作的入口：有内容锁的项目指向 update --only content，没有内容锁的项目指向 fix update-content（原提示在无锁项目里指向一条不处理它的命令）；语言切换后的提示只指向 fix update-content；fix 与 init_project.py --mode refresh 的帮助注明推荐入口；agenthelm --help 现在列出 nudge。不改变任何命令、参数与退出码。; 清理没有任何引用的内部定义与翻译目录里已无调用的键；不改变任何命令的行为与输出。; agent-pack 与 project-orchestrator 的 SKILL.md 删除指向本仓库不存在的 tools/agent-bootstrap 与 tools/agent-pack/ 的引用，改为指向 agent-pack 自身的 MCP 与命令；不改行为，无需任何操作。; 启动层超出预算时，memory.py check 的 startup-too-large 问题附带 detail：每个启动文件的字节数与占比、最大的章节，以及有证据的可迁出候选；新增 check --output text 以文字列出，health 的记忆项指出最大章节与下一步。未超限时输出不变，不修改任何文件。; Case 状态权威与索引的契约写入 Case 工作目录文档：项目自有 Case 工具的权威应是能随项目同步的文本记录，数据库只作可重建的索引；Project Profile 增加可选的 work.case.state（authority、index、rebuild、verify）声明，既有项目不受影响。; health 新增 Case 状态位置检查：项目在 Profile 声明 work.case.state.authority 后，权威路径在项目外、被 Git 忽略且未跟踪、经符号链接指向项目外、是 SQLite 等二进制数据库，或与索引路径重叠时给出提示（只读，不修改任何文件，被 Git 忽略的提示可用 fix --skip 记录决定）；未声明该字段的项目 health 输出不变。",
+    "summary_en": "Content-refresh hints now point at the entry that can do the job: update --only content for projects with a content lock, fix update-content for projects without one (the old hint offered a command that does nothing there); the language-switch hint names one entry; the help of fix and init_project.py --mode refresh names the recommended entry; agenthelm --help now lists nudge. No command, option or exit code changes.; Remove internal definitions nothing references and translation-catalog keys no code looks up; no command changes behaviour or output.; Drop the references in the agent-pack and project-orchestrator SKILL.md files to tools/agent-bootstrap and tools/agent-pack/, which do not exist in this repository, and point to agent-pack's own MCP tools and commands instead; no behavior change and no action needed.; When the startup layer is over budget, the startup-too-large problem of memory.py check now carries a detail: the bytes and share of each startup file, the largest sections and candidates to move out that have clear evidence. check --output text prints it as text, and the memory item of health names the largest section and the next step. Output is unchanged when the budget is met, and no file is modified.; The contract for Case state authority and index is documented in the Case workspace reference: a project's own Case tool keeps its authority in a text record that syncs with the project, and a database is only a rebuildable index. The Project Profile gains an optional work.case.state declaration (authority, index, rebuild, verify); existing projects are unaffected.; health gains a Case state location check: once a project declares work.case.state.authority in its Profile, it flags an authority that is outside the project, ignored by Git and untracked, reached through a symlink out of the project, a binary database such as SQLite, or overlapping the index path (read-only, never modifies files; the Git-ignored notice can be silenced with fix --skip). health output for projects that do not declare the field is unchanged.",
+    "declaration": 2,
+    "actions": [],
+    "user_action_required": [],
+    "touches": [
+      "work.case.state"
+    ],
+    "template_changes": [],
+    "default_for_existing": "on"
   }
 ]
