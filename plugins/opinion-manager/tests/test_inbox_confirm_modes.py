@@ -33,7 +33,7 @@ class ConfirmModeTests(unittest.TestCase):
     def test_ask_mode_gates_presents_and_adopts_from_the_preview(self) -> None:
         for language in inbox_text.LANGUAGES:
             text = protocol(language, "ask")
-            for needle in (f"inbox ask --session {SESSION}", "silent", "shown_matches", "--apply --confirm", ".opinion/profiles/", ASK_SENTENCES[language]):
+            for needle in (f"inbox ask --session {SESSION}", "silent", "--apply --shown", "needs-confirmation", "previous_profile", "--apply --confirm", ASK_SENTENCES[language]):
                 self.assertIn(needle, text, (language, needle))
             self.assertNotIn("undo", text)
             self.assertNotIn("--cooldown-hours", text, "defaults are left out of the command line")
@@ -45,7 +45,7 @@ class ConfirmModeTests(unittest.TestCase):
                 text = protocol(language, mode)
                 self.assertNotIn(ASK_SENTENCES[language], text, (language, mode))
                 self.assertNotIn("inbox gate", text, (language, mode))
-                self.assertIn("shown_matches", text)
+                self.assertIn("--apply --shown", text)
             self.assertIn("--digest", protocol(language, "digest"))
             self.assertNotIn("inbox ask", protocol(language, "quiet"))
 
