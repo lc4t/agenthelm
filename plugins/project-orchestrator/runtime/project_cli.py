@@ -67,7 +67,6 @@ GROUPS = (("active", N_("进行中")), ("waiting", N_("等待")), ("captured", N
 GROUP_LABEL = dict(GROUPS)
 CLOSED = {"done", "abandoned"}
 LEVELS = (("must", N_("必须处理")), ("suggest", N_("建议处理")), ("update", N_("可选更新")), ("info", N_("信息")), ("unavailable", N_("当前不可用")))
-LEVEL_LABEL = dict(LEVELS)
 DEMO_BANNER = N_("【演示数据 · 不读写真实文件】")
 
 
@@ -634,10 +633,6 @@ def cmd_tools(provider: Provider, args: argparse.Namespace) -> tuple[int, Any, l
         return EXIT_OK, tool, lines
     result = provider.run_tool(args.tool)
     return EXIT_OK, result, lines + [result["message"]]
-
-
-SOP_EXIT_CODES = {"usage": "usage", "invalid": "usage", "not-found": "not-found", "ambiguous": "ambiguous",
-                  "conflict": "conflict", "unavailable": "unavailable", "failed": "failed"}
 
 
 def cmd_sop(provider: Provider, args: argparse.Namespace) -> tuple[int, Any, list[str]]:
