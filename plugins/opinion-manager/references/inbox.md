@@ -23,7 +23,7 @@
 
 以下命令都在 `opinion_manager.py inbox <动作>` 下，`--project` 必填；`--lang zh|en` 指定提示语言（缺省按 `AGENTHELM_LANG`、系统 locale 决定，最后用英文）；输出为 JSON，`list` 可用 `--output markdown` 得到给用户看的编号列表。
 
-- `add --title --text --scope --trigger --purpose [--exclude] [--relation] [--quote] [--client] [--session]`：暂存。标题 ≤120、正文 ≤1200、原话 ≤600、各字段 ≤300 个字符；至少一个 `--scope`。内容相同（忽略空白与大小写）的候选合并，新原话追加为证据。
+- `add --title --text --scope --trigger --purpose [--exclude] [--relation] [--quote] [--client] [--session]`：暂存。标题 ≤120、正文 ≤1200、原话 ≤600、各字段 ≤300 个字符；至少一个 `--scope`。内容相同（忽略空白与大小写）的候选合并，新原话追加为证据。返回里的 `ask_hint` 是一行提示（现在不要询问用户；收尾时若确需确认，只运行 `inbox ask`，返回 `silent` 就不提），让没有 hook 注入协议的客户端也能在工具输出里读到这条规则。
   - `--trigger`（何时适用）与 `--purpose`（为什么）由 Agent 暂存时填写，用户在集中裁决时一次看到。本版为**软必填**：缺失时仍暂存成功，返回 `warnings` 且 `complete: false`，列表按「不完整」展示；严格拒绝缺失项留给之后的 major（代码里集中开关 `STRICT_REQUIRED`）。
   - 传入了但无效的值一律拒绝：空白，以及「所有」「全部」「相关」「一切」「any」「all」「everything」「relevant」「n/a」等占位词。
   - 全局声明：用户明确要求全局时，`--trigger` 必须用固定标准值「全部场景，用户要求全局」/ "All scenarios; the user asked for this to apply globally"，并同时带非空 `--quote`；列表标注「全局（请用户确认）」。**工具只做形式校验，无法验证是谁提出的全局**，需由用户在裁决时确认。
@@ -41,12 +41,18 @@
   - 多个编号一次预览、一次确认，全部成功或都不改；不存在的编号、已是 `formal` 的编号整体报错并点名。写入或读回失败时，`OPINION.md`、锁、本次新建的 Profile 文件恢复原状，候选状态不变。
   - 已被 `decide --to formal` 记录、但尚未写入的候选：先 `decide --to pending --confirmed` 退回，再 `adopt`。
 - `present <编号…>`：记录已向用户展示过（hook 在发出确认请求时调用，避免同一候选反复提示），同时记录**展示快照**：此刻候选将被渲染成的规则行的摘要（`shown`：`at`、`language`、`line_sha256`）。之后候选被修订或项目语言改变，摘要就对不上。输出带这些候选（含 `relations`）。
-- `gate [--session ID] [--cooldown-hours N] [--max-per-session N] [--peek]`：询问节流，只记账，不决定要不要问。同项目 N 小时内（默认 24）最多放行一次，同会话最多放行 `--max-per-session` 次（默认 1）；返回 `allowed`、`reason`（`ok` / `cooldown` / `session_limit`）、`next_allowed_at`。放行且没有 `--peek` 时才记一次；`--peek` 只读，不创建任何文件。没有 `--session` 时只看冷却。状态在项目私有的 `.opinion/ask-state.json`（保留最近 50 个会话），拒绝符号链接，读改写持有 `.opinion/.ask.lock`；状态文件格式不对时报错，不当作放行。本命令只提供计数；何时调用、询问的措辞由协议和 hook 决定。
+- `gate [--session ID] [--cooldown-hours N] [--max-per-session N] [--peek]`：询问节流，只记账，不决定要不要问。同项目 N 小时内（默认 24）最多放行一次，同会话最多放行 `--max-per-session` 次（默认 1）；返回 `allowed`、`reason`（`ok` / `cooldown` / `session_limit`）、`next_allowed_at`。放行且没有 `--peek` 时才记一次；`--peek` 只读，不创建任何文件。没有 `--session` 时只看冷却。状态在项目私有的 `.opinion/ask-state.json`（保留最近 50 个会话），拒绝符号链接，读改写持有 `.opinion/.ask.lock`；状态文件格式不对时报错，不当作放行。`last_allowed_at` 晚于当前时间（时钟回拨、跨机同步）时，非 `--peek` 调用把它压回当前时间，因此最坏只多挡一个冷却期。本命令只提供计数；何时调用、询问的措辞由协议和 hook 决定。
+- `ask [--session ID] [--cooldown-hours N] [--max-per-session N] [--peek] [--digest] [--user-initiated]`：原子询问，在 `.opinion/.ask.lock` 之后再取 `.opinion/.inbox.lock`（全仓只有这一处嵌套，顺序固定）里一次完成：判断节流（规则同 `gate`）、取候选、记账、记展示快照。协议要求的「先 `gate`、再 `list`、再 `present`」三步由它代替；三步命令仍可单独使用。
+  - 候选：未展示过的 `pending`。给了 `--session` 时只含本会话暂存的与没有会话归属的（Skill 暂存不带 `--session`）。
+  - 被节流（`cooldown`、`session_limit`）或没有可问的候选（`nothing`）时返回 `status: "silent"`、`allowed: false`、`reason`、一句「本次不要询问」，**不返回候选清单**；没有可问的候选不消耗节流次数。被节流时在 `ask-state.json` 的 `suppressed`（`count`、`last_at`、`reasons`）累计一次，只增计数、不影响放行判断，不记候选内容。
+  - 放行时返回 `candidates`（含 `relations`）与 `presented`，同时记账并为每个候选记展示快照（等同 `present`，`adopt` 预览的 `shown_matches` 因此可为真）。
+  - `--peek` 只读：返回会放行的候选编号，不记账、不记快照。`--digest`：只返回一行 `line`（有几条候选在等），记账，不记展示快照（全文没有展示过）。`--user-initiated`：用户主动要看，不受节流、不记账，只记展示快照；不能与 `--digest`、`--peek` 同用。
+  - 状态文件格式不对、符号链接、非法数字都是错误，不当作放行。
 - `expire --days N`：把试行超过 N 天的候选退回 `pending`。退回保留 `last_action_at`，因此仍计入“久未处理”。
 - `pending [--session ID]`：待确认项提供者，见下。
-- `exposure`：只读，报告 `.opinion/inbox.json` 在 Git 里的状态与提醒文字。
-- `brief [--session ID] [--max-chars N] [--mode ask|digest|quiet] [--cooldown-hours N] [--max-per-session N]`：生成会话开始时注入的协议与试行候选全文，默认上限 6000 字符。**确认时机的单一来源是这份协议**（SKILL.md 只指向它）。`--mode`：`ask`（默认）要求任务收尾前先运行 `gate`，放行才询问，询问时同步 `present`；`digest` 不单独询问，只在回复末尾顺带一句；`quiet` 只靠会话开始的汇总。`--cooldown-hours` 默认 24，`--max-per-session` 默认 1，与缺省值不同时才写入 `ask` 协议里的 `gate` 命令行（与 gate 自身缺省一致，省略即等价）。三种模式的协议都规定：`adopt` 预览的 `shown_matches` 为真、无 `blocked`、无冲突时，Agent 可视为用户已确认展示过的内容，直接 `--apply --confirm`（指纹保护不变），并告知结果与回退方式（上一个 Profile 版本仍在 `.opinion/profiles/` 下，没有一步撤销命令）；否则展示预览差异后再问一次。用户之后更新需求本身不触发确认。
-  - **限制**：hook 路径（agent-pack 的 `nudge`）有硬限制——`stop` 每会话最多一次，并先问 `gate`。模型自判路径（无 hook 的客户端，或模型自己决定何时问）没有任何硬限制，只能靠协议措辞，本工具不保证。各客户端真实行为（Cursor 的 sessionStart 注入、Codex `/hooks` 信任、Claude Stop 的 `additionalContext` 在各版本的表现）未经实机验证。
+- `exposure`：只读，报告 `.opinion/inbox.json` 在 Git 里的状态与提醒文字。`.opinion/ask-state.json` 存在时并列报告（`ask_state`：`git`、`needs_notice`，`message` 多一句）；它只含时间戳与会话 ID，但 `.opinion/` 被提交到 Git 时会随提交在机器之间流动，冷却随之跨机器生效（网络盘、同步盘上 `flock` 的行为未确认）。
+- `brief [--session ID] [--max-chars N] [--mode ask|digest|quiet] [--cooldown-hours N] [--max-per-session N]`：生成会话开始时注入的协议与试行候选全文，默认上限 6000 字符。**确认时机的单一来源是这份协议**（SKILL.md 只指向它）。`--mode`：`ask`（默认）要求任务收尾前只运行 `ask`，返回 `silent` 就不问，返回候选清单才询问（展示快照已由 `ask` 记录）；`digest` 不单独询问，回复末尾顺带一句前先运行 `ask --digest`，`silent` 就不说，用户想处理时用 `ask --user-initiated` 取回全文；`quiet` 只靠会话开始的汇总。`--cooldown-hours` 默认 24，`--max-per-session` 默认 1，与缺省值不同时才写入协议里的 `ask` 命令行（与 `ask`、`gate` 自身缺省一致，省略即等价）。三种模式的协议都规定：`adopt` 预览的 `shown_matches` 为真、无 `blocked`、无冲突时，Agent 可视为用户已确认展示过的内容，直接 `--apply --confirm`（指纹保护不变），并告知结果与回退方式（上一个 Profile 版本仍在 `.opinion/profiles/` 下，没有一步撤销命令）；否则展示预览差异后再问一次。用户之后更新需求本身不触发确认。
+  - **限制**：hook 路径（agent-pack 的 `nudge`）有硬限制——`stop` 每会话最多一次，并先问 `gate`。模型自判路径（无 hook 的客户端，或模型自己决定何时问）现在经 `ask`：是否问由工具状态决定，被限制时模型拿不到可展示的清单；但模型是否调用 `ask`、`add` 的 `ask_hint` 是否改变其行为，仍取决于模型，本工具不保证，实际效果未经实机验证。各客户端真实行为（Cursor 的 sessionStart 注入、Codex `/hooks` 信任、Claude Stop 的 `additionalContext` 在各版本的表现）未经实机验证。
 
 ## 路由规则（把某类任务路由到某个 skill）
 

@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "opinion 收件箱新增 inbox ask：把询问节流、取候选、记账与展示快照合成一个原子命令，被限制时只返回 silent、不给候选清单；inbox add 的返回带 ask_hint；协议的 ask / digest 改为只调用 inbox ask；gate 对未来时间戳设上限；inbox exposure 并列报告 ask-state.json。旧的 gate、list、present 三步仍可用。",
+    "en": "The opinion inbox gains inbox ask, one atomic command that throttles, picks the candidates, records the ask and the shown snapshot, and returns only silent, without a candidate list, when throttled; inbox add returns an ask_hint; the ask and digest protocols now call only inbox ask; gate caps a future timestamp; inbox exposure reports ask-state.json alongside the inbox. The old gate, list and present steps still work."
+  },
+  "changes": [
+    {
+      "scope": "opinion-manager",
+      "level": "minor",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "advisory",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

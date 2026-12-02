@@ -33,8 +33,7 @@ class ConfirmModeTests(unittest.TestCase):
     def test_ask_mode_gates_presents_and_adopts_from_the_preview(self) -> None:
         for language in inbox_text.LANGUAGES:
             text = protocol(language, "ask")
-            for needle in ("inbox gate", f"--session {SESSION}", "inbox present",
-                           "shown_matches", "--apply --confirm", ".opinion/profiles/", ASK_SENTENCES[language]):
+            for needle in (f"inbox ask --session {SESSION}", "silent", "shown_matches", "--apply --confirm", ".opinion/profiles/", ASK_SENTENCES[language]):
                 self.assertIn(needle, text, (language, needle))
             self.assertNotIn("undo", text)
             self.assertNotIn("--cooldown-hours", text, "defaults are left out of the command line")
@@ -47,6 +46,8 @@ class ConfirmModeTests(unittest.TestCase):
                 self.assertNotIn(ASK_SENTENCES[language], text, (language, mode))
                 self.assertNotIn("inbox gate", text, (language, mode))
                 self.assertIn("shown_matches", text)
+            self.assertIn("--digest", protocol(language, "digest"))
+            self.assertNotIn("inbox ask", protocol(language, "quiet"))
 
     def test_options_reach_the_ask_text(self) -> None:
         text = protocol("zh", "ask", cooldown=6, limit=2)
@@ -81,11 +82,11 @@ class BriefCommandTests(unittest.TestCase):
 
     def test_default_is_ask_and_modes_are_reported(self) -> None:
         self.assertEqual(self.brief()["mode"], "ask")
-        self.assertIn("inbox gate", self.brief()["text"])
+        self.assertIn("inbox ask", self.brief()["text"])
         for mode in ("digest", "quiet"):
             result = self.brief("--mode", mode)
             self.assertEqual(result["mode"], mode)
-            self.assertNotIn("inbox gate", result["text"])
+            self.assertNotIn("任务完成或即将完成", result["text"])
 
     def test_cooldown_and_limit_options_are_validated_and_used(self) -> None:
         self.assertIn("--cooldown-hours 6", self.brief("--cooldown-hours", "6", "--max-per-session", "2")["text"])

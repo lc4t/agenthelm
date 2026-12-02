@@ -79,13 +79,14 @@ class ConfirmTests(unittest.TestCase):
     # -- session start passes the mode
     def test_session_start_injects_the_protocol_of_the_configured_mode(self) -> None:
         ask = self.start(merged(prompt_cooldown_hours=6, max_prompts_per_session=2))
-        self.assertIn("inbox gate", ask)
+        self.assertIn("inbox ask", ask)
         self.assertIn("--cooldown-hours 6", ask)
         self.assertIn("--max-per-session 2", ask)
         for mode in ("digest", "quiet"):
             text = self.start(merged(confirm=mode))
             self.assertNotIn("inbox gate", text, mode)
             self.assertNotIn("任务完成或即将完成", text, mode)
+        self.assertIn("--digest", self.start(merged(confirm="digest")))
 
     # -- stop
     def test_digest_and_quiet_never_request_at_stop(self) -> None:

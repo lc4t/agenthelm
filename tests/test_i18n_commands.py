@@ -166,6 +166,7 @@ DIRECT_WRITE_ACTIONS: dict[str, str] = {
     "opinion inbox decide": "moves candidates between states in .opinion/inbox.json (history kept); needs --confirmed",
     "opinion inbox present": "records that a candidate was shown, in .opinion/inbox.json",
     "opinion inbox expire": "returns overdue trial candidates to pending in .opinion/inbox.json; deletes nothing",
+    "opinion inbox ask": "when allowed, records the ask in .opinion/ask-state.json and the shown snapshot in .opinion/inbox.json; silent and --peek write nothing (a silent ask may bump the suppressed counter; both create the empty lock file .opinion/.ask.lock)",
     "opinion inbox gate": "records the ask in .opinion/ask-state.json (--peek reads only, but still creates the empty lock file .opinion/.ask.lock)",
 }
 INBOX_READ_ONLY_ACTIONS: dict[str, list[str]] = {
