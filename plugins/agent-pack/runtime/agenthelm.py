@@ -998,8 +998,18 @@ def _advice(diag: dict, client: str) -> dict:
         else:
             summary = _("{0} 的 settings 声明 agenthelm 市场指向 {1}（{2}），与 agenthelm 默认来源不同：用默认来源 marketplace add 会被拒绝。").format(
                 name, conflict["declared"], conflict["file"])
-        summary += _("agenthelm 不会修改 settings.json：要么改那处声明，要么让 --marketplace-source 与它一致。")
-        command = f'{install} --marketplace-source "{conflict["declared"]}"'
+        target = (diag.get("market_pin") or {}).get("target")
+        if conflict["reason"] == "pinned" and target and target != conflict["ref"]:
+            # A pinned declaration that is older than the target: `install --marketplace-source <new tag>` is refused by
+            # Claude Code (it must equal the declaration), so there is no single command to run; say the three steps.
+            slug = conflict["declared"].removesuffix(f"#{conflict['ref']}")
+            summary += _("agenthelm 不会修改 settings.json，固定在旧 tag 时没有可直接执行的单条命令，请依次：1) 手动把 {0} 里 extraKnownMarketplaces 中该市场的 ref 改成 {1}；"
+                         "2) 执行 claude plugin marketplace add {2}#{1}；3) 再运行 {3} --apply。").format(
+                conflict["file"], target, slug, update)
+            command = None
+        else:
+            summary += _("agenthelm 不会修改 settings.json：要么改那处声明，要么让 --marketplace-source 与它一致。")
+            command = f'{install} --marketplace-source "{conflict["declared"]}"'
         if base == "legacy":
             changes, recovery = True, _(RECOVERY_HINTS["legacy"])
     result = {"summary": summary, "next_command": command, "modifies_existing": changes,

@@ -113,7 +113,11 @@ npx @sakanano-moe/agenthelm install --client <claude|codex|cursor> --apply
 | `dev` | 来自其他市场名、本地目录市场、指向别处的软链：显示路径与版本 | `agenthelm update --client <客户端>`（预览里标“不会改动”）；缺的插件用 `install` 补装 | 开发版/本地安装**不会**被 `update` / `migrate` 改动 | 无（不动它们）；想纳入市场管理，自行卸载这处安装后运行 `install` |
 | `legacy` | 只有旧方式安装（复制 + 软链） | `agenthelm migrate --install` | 是，旧安装移走 | `~/.agent-pack/recovery/<时间>-agenthelm-migrate/`（含 `migration.json`） |
 | `mixed` | 同一插件有多处不同来源的安装（市场 + 开发版 / 市场 + 旧方式） | 含旧方式：`agenthelm migrate`；否则 `agenthelm doctor` 查看后自行保留一处 | `migrate` 会移走旧安装；`doctor` 只读 | 同 `legacy` |
-| `market-conflict` | `settings.json` 的 `extraKnownMarketplaces.agenthelm` 指向别处，或固定在**旧于目标版本**的 ref（`update` 只会跟随该 ref，版本可能不变；固定的 ref 等于目标 tag 时不再算冲突，`market_conflict` 为 `null`，`market_pin.at_target` 为 `true`） | `agenthelm install --client claude --marketplace-source "<与声明一致的来源，含 #ref>"` | 否 | 无；agenthelm 从不修改 `settings.json`，要么自己改那处声明，要么让 `--marketplace-source` 与它一致 |
+| `market-conflict` | `settings.json` 的 `extraKnownMarketplaces.agenthelm` 指向别处，或固定在**旧于目标版本**的 ref（`update` 只会跟随该 ref，版本可能不变；固定的 ref 等于目标 tag 时不再算冲突，`market_conflict` 为 `null`，`market_pin.at_target` 为 `true`） | `agenthelm install --client claude --marketplace-source "<与声明一致的来源，含 #ref>"`（固定 tag 且目标 tag 已知时为 `null`，见下） | 否 | 无；agenthelm 从不修改 `settings.json`，要么自己改那处声明，要么让 `--marketplace-source` 与它一致 |
+
+#### 固定 tag 时没有可直接执行的单条命令
+
+`market-conflict` 的原因是 `pinned`、`latest.json` 的 `release.tag` 已知且不等于声明的 ref 时，`install --client claude --marketplace-source "<新 tag>"` 会被 Claude Code 拒绝（来源须与 `extraKnownMarketplaces` 的声明一致），沿用旧 ref 的命令又只会停在旧版本，所以 `next_command` 为 `null`（键保持存在），`modifies_note` 也为 `null`；`summary` 改为按序的文字步骤：1) 手动把 `settings.json` 里 `extraKnownMarketplaces` 中该市场的 ref 改成目标 tag；2) 执行 `claude plugin marketplace add <owner/repo>#<目标 tag>`；3) 再运行 `agenthelm update --client claude --apply`。agenthelm 不修改 `settings.json`。目标 tag 未知（`release.tag` 缺失）或原因是 `points-elsewhere` 时，行为不变，`next_command` 仍为上表中的命令。文本输出在 `next_command` 为 `null` 时不打印“下一步（预览）”行。
 
 `update` 预览与 `--apply` 在升级前还会核对 Claude Code 自己登记的市场（`~/.claude/plugins/known_marketplaces.json`）与 `settings.json` 的声明：
 
