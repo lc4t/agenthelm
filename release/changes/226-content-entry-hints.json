@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "内容刷新的提示改为指向真正能完成该操作的入口：有内容锁的项目指向 update --only content，没有内容锁的项目指向 fix update-content（原提示在无锁项目里指向一条不处理它的命令）；语言切换后的提示只指向 fix update-content；fix 与 init_project.py --mode refresh 的帮助注明推荐入口；agenthelm --help 现在列出 nudge。不改变任何命令、参数与退出码。",
+    "en": "Content-refresh hints now point at the entry that can do the job: update --only content for projects with a content lock, fix update-content for projects without one (the old hint offered a command that does nothing there); the language-switch hint names one entry; the help of fix and init_project.py --mode refresh names the recommended entry; agenthelm --help now lists nudge. No command, option or exit code changes."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    },
+    {
+      "scope": "agents-init",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    },
+    {
+      "scope": "project-orchestrator",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

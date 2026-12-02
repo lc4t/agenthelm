@@ -61,7 +61,7 @@ class LanguageDriftTests(unittest.TestCase):
             text = self.cli("check", lang=lang)
             self.assertEqual(text.returncode, 0, text.stdout)
             self.assertIn("fix update-content", text.stdout)
-            self.assertIn("init_project.py --mode refresh", text.stdout)
+            self.assertNotIn("init_project.py --mode refresh", text.stdout, "one name per scenario: the hint points at fix update-content only")
             if lang == "en":
                 self.assertFalse(CJK.search(text.stdout), text.stdout)
             section = self.drift(lang)
