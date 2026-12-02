@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "inbox adopt 新增 --apply --shown：工具自己核对展示快照、冲突、阻塞与纯追加，全部满足才一步写入并读回，并返回差异、上一版 Profile 与回退命令；任一不满足则零写入，返回 needs-confirmation、原因与完整预览，仍走 --apply --confirm。协议的采纳说明改为先用 --shown。不带新标志的 adopt 行为不变。",
+    "en": "inbox adopt gains --apply --shown: the tool itself checks the shown snapshots, conflicts, blocks and pure append, writes and reads back in one step only when all hold, and returns the diff, the previous Profile and the rollback commands; otherwise it writes nothing and returns needs-confirmation with the reasons and the full preview, and --apply --confirm still applies. The protocol now tells the agent to try --shown first. adopt without the new flag behaves as before."
+  },
+  "changes": [
+    {
+      "scope": "opinion-manager",
+      "level": "minor",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "advisory",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

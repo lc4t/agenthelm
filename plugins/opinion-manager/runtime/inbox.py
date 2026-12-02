@@ -10,6 +10,7 @@ formal（用户已同意转正，正文仍须经 opinion-manager 的完整预览
 from __future__ import annotations
 
 import argparse
+import difflib
 import fcntl
 import hashlib
 import json
@@ -526,68 +527,147 @@ def adopt_plan(root: Path, items: list[dict[str, Any]], workdir: Path) -> dict[s
             "fingerprint": fingerprint, "items": items, "target": target, "profile_id": f"{identity}@{number}", "preview_file": preview_file}
 
 
+METADATA = re.compile(r"<!-- opinion-manager:metadata\n.*?\n-->\n?", re.DOTALL)
+MAX_DIFF = 4000
+
+
+def adopt_preview(root: Path, ids: list[str], plan: dict[str, Any]) -> dict[str, Any]:
+    composed = plan["composed"]
+    language = versioned.project_language(root)
+    conflicts = plan["drafted"].get("changes", {}).get("conflicts", [])
+    matches = [shown_match(item, language) for item in plan["items"]]
+    return {"ok": True, "status": "preview", "ids": ids, "profile": plan["profile_id"], "profile_path": str(plan["target"]),
+            "path": composed["path"], "content": composed["content"], "blocked": composed["blocked"],
+            "confirmation_sha256": plan["fingerprint"], "writes_stable_rules": False,
+            "candidates": [view(item) for item in plan["items"]],
+            "added_lines": [candidate_rule(item, language) for item in plan["items"]],
+            "shown": {item["id"]: match for item, match in zip(plan["items"], matches)},
+            "shown_matches": bool(matches) and all(matches) and not composed["blocked"] and not conflicts,
+            **{key: composed[key] for key in ("untranslated", "warnings") if key in composed},
+            "next_step": say("adopt_next", command=adopt_command(root, ids, plan["fingerprint"]))}
+
+
+def is_pure_append(root: Path, plan: dict[str, Any], added: list[str]) -> bool:
+    """机械判断：已有受管 OPINION.md（有锁），新内容相对现有内容只在元数据区之外多出恰好 added 这些行
+    （空行不计），没有删除、没有修改。元数据区（Profile 版本与 sha256）允许变化。"""
+    destination = root / "OPINION.md"
+    if not (root / "opinion.lock.json").is_file() or not destination.is_file() or plan["composed"]["blocked"]:
+        return False
+    old = METADATA.sub("", destination.read_text(encoding="utf-8")).splitlines()
+    new = METADATA.sub("", plan["composed"]["content"]).splitlines()
+    inserted: list[str] = []
+    for tag, a1, a2, b1, b2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if tag == "insert":
+            inserted += [line for line in new[b1:b2] if line.strip()]
+        elif tag != "equal":
+            return False
+    return inserted == added
+
+
+def shown_reasons(root: Path, plan: dict[str, Any], preview: dict[str, Any]) -> list[str]:
+    """--shown 不能一步写入的原因（机械条件，按固定顺序）；空列表表示三项条件都满足。"""
+    reasons = []
+    if preview["blocked"]:
+        reasons.append("blocked")
+    if plan["drafted"].get("changes", {}).get("conflicts"):
+        reasons.append("conflicts")
+    if not all(preview["shown"].values()):
+        reasons.append("shown_mismatch")
+    if not is_pure_append(root, plan, preview["added_lines"]):
+        reasons.append("not_pure_append")
+    if any(is_global(item.get("trigger") or "") or item.get("route") for item in plan["items"]):
+        reasons.append("global_or_route")
+    return reasons
+
+
+def adopt_write(root: Path, data: dict[str, Any], plan: dict[str, Any], ids: list[str], history_extra: dict[str, Any] | None = None) -> dict[str, Any]:
+    """持锁写入：Profile、OPINION.md、锁，读回核对，最后才把候选置为 formal；任何失败恢复三个文件。"""
+    destination, lock_path = root / "OPINION.md", root / "opinion.lock.json"
+    items = plan["items"]
+    before = {destination: raw(destination), lock_path: raw(lock_path)}
+    target = plan["target"]
+    created = []
+    for directory in (target.parent, target.parent.parent, target.parent.parent.parent):
+        if not directory.exists():
+            created.append(directory)
+    existed = target.exists()
+    try:
+        versioned.profile_command(Namespace(**{**vars(plan["profile_args"]), "apply": True, "confirm": plan["drafted"]["confirmation_sha256"]}))
+        versioned.compose_command(Namespace(**{**vars(plan["compose_args"]), "profile": target, "apply": True,
+                                               "confirm": plan["composed"]["confirmation_sha256"]}))
+        verified = versioned.verify_project(root)
+        if destination.read_text(encoding="utf-8") != plan["composed"]["content"]:
+            fail("err_adopt_readback")
+        moment = now()
+        for item in items:
+            item["status"] = "formal"
+            item["updated_at"] = item["last_action_at"] = stamp(moment)
+            item["trial_since"] = None
+            item["history"].append({"at": stamp(moment), "to": "formal", "note": f"adopted:{plan['profile_id']}", **(history_extra or {})})
+        save(root, data)
+    except BaseException:
+        for path, content in before.items():
+            restore(path, content)
+        if not existed:
+            target.unlink(missing_ok=True)
+        for directory in created:
+            try:
+                directory.rmdir()
+            except OSError:
+                pass
+        raise
+    return verified
+
+
+def shown_rollback(root: Path, ids: list[str], previous: dict[str, Any]) -> dict[str, Any]:
+    prefix = f"python3 {shlex.quote(str(RUNTIME))}"
+    profile = shlex.quote(str(previous["path"]))
+    project = shlex.quote(str(root))
+    return {"preview": f"{prefix} compose --project {project} --profile {profile}",
+            "apply": f"{prefix} compose --project {project} --profile {profile} --apply --confirm <confirmation_sha256 of the preview>",
+            "candidates": f"{prefix} inbox decide {' '.join(shlex.quote(item) for item in ids)} --project {project} --to pending --confirmed"}
+
+
 def adopt(root: Path, args: argparse.Namespace) -> dict[str, Any]:
     ids = list(dict.fromkeys(args.ids))
+    shown = bool(getattr(args, "shown", False))
+    if shown and (not args.apply or args.confirm):
+        fail("err_adopt_shown_args")
     if not args.apply:
         with tempfile.TemporaryDirectory(prefix="opinion-adopt-") as workdir:
             plan = adopt_plan(root, adoptable(load(root), ids), Path(workdir))
-        composed = plan["composed"]
-        language = versioned.project_language(root)
-        conflicts = plan["drafted"].get("changes", {}).get("conflicts", [])
-        matches = [shown_match(item, language) for item in plan["items"]]
-        return {"ok": True, "status": "preview", "ids": ids, "profile": plan["profile_id"], "profile_path": str(plan["target"]),
-                "path": composed["path"], "content": composed["content"], "blocked": composed["blocked"],
-                "confirmation_sha256": plan["fingerprint"], "writes_stable_rules": False,
-                "candidates": [view(item) for item in plan["items"]],
-                "added_lines": [candidate_rule(item, language) for item in plan["items"]],
-                "shown": {item["id"]: match for item, match in zip(plan["items"], matches)},
-                "shown_matches": bool(matches) and all(matches) and not composed["blocked"] and not conflicts,
-                **{key: composed[key] for key in ("untranslated", "warnings") if key in composed},
-                "next_step": say("adopt_next", command=adopt_command(root, ids, plan["fingerprint"]))}
-    if not args.confirm:
+        return adopt_preview(root, ids, plan)
+    if not args.confirm and not shown:
         fail("err_adopt_confirm")
-    destination, lock_path = root / "OPINION.md", root / "opinion.lock.json"
+    destination = root / "OPINION.md"
     with Locked(root) as data, tempfile.TemporaryDirectory(prefix="opinion-adopt-") as workdir:
         items = adoptable(data, ids)
         plan = adopt_plan(root, items, Path(workdir))
-        if plan["fingerprint"] != args.confirm:
-            fail("err_adopt_stale", fingerprint=plan["fingerprint"])
-        if plan["composed"]["blocked"]:
-            raise InboxError(plan["composed"]["blocked"])
-        before = {destination: raw(destination), lock_path: raw(lock_path)}
-        target = plan["target"]
-        created = []
-        for directory in (target.parent, target.parent.parent, target.parent.parent.parent):
-            if not directory.exists():
-                created.append(directory)
-        existed = target.exists()
-        try:
-            versioned.profile_command(Namespace(**{**vars(plan["profile_args"]), "apply": True, "confirm": plan["drafted"]["confirmation_sha256"]}))
-            versioned.compose_command(Namespace(**{**vars(plan["compose_args"]), "profile": target, "apply": True,
-                                                   "confirm": plan["composed"]["confirmation_sha256"]}))
-            verified = versioned.verify_project(root)
-            if destination.read_text(encoding="utf-8") != plan["composed"]["content"]:
-                fail("err_adopt_readback")
-            moment = now()
-            for item in items:
-                item["status"] = "formal"
-                item["updated_at"] = item["last_action_at"] = stamp(moment)
-                item["trial_since"] = None
-                item["history"].append({"at": stamp(moment), "to": "formal", "note": f"adopted:{plan['profile_id']}"})
-            save(root, data)
-        except BaseException:
-            for path, content in before.items():
-                restore(path, content)
-            if not existed:
-                target.unlink(missing_ok=True)
-            for directory in created:
-                try:
-                    directory.rmdir()
-                except OSError:
-                    pass
-            raise
-    return {"ok": True, "status": "written", "ids": ids, "changed": ids, "profile": plan["profile_id"], "path": str(destination),
-            "verified": verified, "writes_stable_rules": True, "message": say("adopt_done", count=len(ids))}
+        if shown:
+            preview = adopt_preview(root, ids, plan)
+            reasons = shown_reasons(root, plan, preview)
+            if reasons:
+                return {"ok": True, "status": "needs-confirmation", "reasons": reasons, "writes_stable_rules": False,
+                        "message": say("adopt_shown_needs", reasons=say("sep").join(say(f"adopt_shown_{reason}") for reason in reasons)),
+                        "preview": preview}
+            old_content = destination.read_text(encoding="utf-8")
+            lock = versioned.validate_lock(json.loads(versioned.file_state(root / "opinion.lock.json")))["profile"]
+            previous = {"id": f"{lock['id']}@{lock['version']}",
+                        "path": str(root / ".opinion" / "profiles" / lock["id"] / "versions" / f"{lock['version']}.json")}
+        else:
+            if plan["fingerprint"] != args.confirm:
+                fail("err_adopt_stale", fingerprint=plan["fingerprint"])
+            if plan["composed"]["blocked"]:
+                raise InboxError(plan["composed"]["blocked"])
+        verified = adopt_write(root, data, plan, ids, {"previous": previous["id"]} if shown else None)
+    result = {"ok": True, "status": "written", "ids": ids, "changed": ids, "profile": plan["profile_id"], "path": str(destination),
+              "verified": verified, "writes_stable_rules": True, "message": say("adopt_done", count=len(ids))}
+    if shown:
+        diff = "".join(difflib.unified_diff(old_content.splitlines(True), plan["composed"]["content"].splitlines(True), "OPINION.md", "OPINION.md"))
+        result.update({"pure_append": True, "added_lines": preview["added_lines"], "previous_profile": previous,
+                       "diff": diff[:MAX_DIFF], "diff_truncated": len(diff) > MAX_DIFF,
+                       "rollback": shown_rollback(root, ids, previous), "message": say("adopt_shown_done", count=len(ids), previous=previous["id"])})
+    return result
 
 
 def line_digest(candidate: dict[str, Any], language: str) -> str:
@@ -971,6 +1051,7 @@ def add_command(subparsers: Any) -> None:
     parser.add_argument("--note")
     parser.add_argument("--apply", action="store_true", help="adopt: write OPINION.md and the lock (needs --confirm); without it adopt only previews")
     parser.add_argument("--confirm", help="adopt: the confirmation_sha256 of the preview the user has reviewed")
+    parser.add_argument("--shown", action="store_true", help="adopt: with --apply and without --confirm, the user has seen and approved the candidate text; the tool writes in one step only if the shown snapshots match, nothing conflicts or is blocked and the result is a pure append, otherwise it writes nothing and returns needs-confirmation with the reasons")
     parser.add_argument("--days", type=int, help="expire: revert trials older than this many days to pending")
     parser.add_argument("--cooldown-hours", type=float, default=24, help="gate / ask / brief: allow at most one ask per project within this many hours (default 24)")
     parser.add_argument("--max-per-session", type=int, default=1, help="gate / ask / brief: allow at most this many asks per session (default 1)")
