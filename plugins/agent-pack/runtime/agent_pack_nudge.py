@@ -266,8 +266,13 @@ def collect(manager: Path | None, root: Path, session: str, lang: str) -> dict:
             "session_unpresented": [identity for summary in summaries for identity in summary.get("session_unpresented", [])]}
 
 
+QUIET_MODES = ("digest", "quiet")
+
+
 def reminder_text(summary: dict, config: dict) -> str | None:
     count, oldest, lang = summary["pending"], summary["oldest_days"], config["lang"]
+    if count and config["confirm"] in QUIET_MODES:
+        return say("reminder_quiet", lang, count=count)  # digest / quiet promise a session-start summary: no threshold
     if not count or not (count >= config["pending_threshold"] or oldest >= config["stale_days"]):
         return None
     return say("reminder", lang, count=count,
@@ -394,7 +399,7 @@ def session_start(host: Any, env: Any, payload: dict, client: str, root: Path, c
         if time.time() - previous.get("at", 0) >= config["reminder_repeat_hours"] * 3600:
             state["reminders"][str(root)] = {"at": time.time()}
             shown.append(text)
-            context = (context or "") + say("reminder_hint", config["lang"], text=text)
+            context = (context or "") + say("reminder_hint_quiet" if config["confirm"] in QUIET_MODES else "reminder_hint", config["lang"], text=text)
     notice = exposure_notice(manager, root, state, config["lang"])
     if notice:
         shown.append(notice)
@@ -551,6 +556,11 @@ def status(args: argparse.Namespace, host: Any) -> dict:
     result["summary"] = {key: summary[key] for key in ("pending", "trial", "oldest_days")}
     if manager is not None and (root / ".opinion" / "inbox.json").is_file():
         result["exposure"] = run_manager(manager, "inbox", "exposure", "--project", str(root), lang=config["lang"])
+        gate = run_manager(manager, "inbox", "gate", "--peek", "--project", str(root), "--cooldown-hours", str(config["prompt_cooldown_hours"]),
+                           "--max-per-session", str(config["max_prompts_per_session"]), lang=config["lang"])
+        if gate:
+            result["ask_gate"] = {key: gate.get(key) for key in ("allowed", "reason", "last_allowed_at", "next_allowed_at")}
+            result["ask_gate"]["suppressed"] = (gate.get("suppressed") or {}).get("count", 0)
     result["reminder"] = reminder_text(summary, config)
     return result
 
@@ -731,7 +741,11 @@ def main(argv: list[str], host: Any) -> int:
         if result.get("summary"):
             summary = result["summary"]
             lines.append(say("status_current", lang, pending=summary["pending"], trial=summary["trial"], days=int(summary["oldest_days"])))
-            lines.append(result["reminder"] or say("status_quiet", lang))
+            lines.append(result["reminder"] or say("status_quiet_modes" if config["confirm"] in QUIET_MODES else "status_quiet", lang))
+        if result.get("ask_gate"):
+            gate = result["ask_gate"]
+            lines.append(say("status_gate", lang, state=say("status_gate_ok", lang) if gate["allowed"] else say("status_gate_wait", lang, next=gate["next_allowed_at"] or "-"),
+                             last=gate["last_allowed_at"] or "-", suppressed=gate["suppressed"]))
         if result.get("exposure"):
             lines.append(say("status_exposure", lang, message=result["exposure"]["message"]))
         lines += [say("status_warning", lang, item=item) for item in result["warnings"]]
