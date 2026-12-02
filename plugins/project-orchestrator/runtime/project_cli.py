@@ -781,7 +781,7 @@ def parser() -> argparse.ArgumentParser:
     health.add_argument("--details", action="store_true", help=_("同类建议逐项展开（默认合并为一行）"))
     health.add_argument("--reprompt", action="store_true", help=_("忽略已记录的决定，重新评估全部差异"))
     fix = add("fix", _("修复与更新"))
-    fix.add_argument("ids", nargs="*", help=_("处理项；add-skeleton / profile 后可跟路径 / 字段"))
+    fix.add_argument("ids", nargs="*", help=_("处理项；add-skeleton / profile 后可跟路径 / 字段；update-content 是项目内容刷新的另一入口，项目有内容锁时推荐 agenthelm update --only content"))
     fix.add_argument("--skip", action="append", default=[], metavar="ID", help=_("永久跳过这个发现（记入决定文件）"))
     fix.add_argument("--unskip", action="append", default=[], metavar="ID", help=_("撤销对这个发现的跳过"))
     fix.add_argument("--accept-current", action="store_true", dest="accept_current",

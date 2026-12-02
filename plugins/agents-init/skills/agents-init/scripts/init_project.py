@@ -1754,7 +1754,7 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("--mode", choices=("init", "migrate", "refresh", "entry", "check", "add-skeleton", "profile",
                                            "repair-lock", "decide", "case-naming", "scan", "adopt", "region", "language", "accept-current"),
                         default="init",
-                        help=_("refresh：内容包更新后按 Profile 重新渲染已跟踪的模板文件；"
+                        help=_("refresh：内容包更新后按 Profile 重新渲染已跟踪的模板文件（另一入口：项目有内容锁时推荐 agenthelm update --only content）；"
                              "entry：为已初始化的项目补上根目录启动器与 Profile 的 entry 段；"
                              "check：只读，对比期望骨架清单；add-skeleton：按模板补上缺失的骨架文件；"
                              "profile：把缺失或不符的受检字段改为模板值；repair-lock：修复内容锁的 0.0.0 版本；"

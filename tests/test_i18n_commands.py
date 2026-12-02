@@ -38,7 +38,7 @@ SUBCOMMANDS = re.compile(r"\{([A-Za-z0-9_,-]+)\}\s+\.\.\.")  # the sub-command g
 ROOTS: dict[str, tuple[list[str], list[str]]] = {
     "agenthelm": ([str(AGENTHELM)], []),
     "agent-pack": ([str(PLUGINS / "agent-pack/runtime/agent_pack_config.py")], []),
-    "nudge": ([str(AGENTHELM)], ["nudge"]),  # dispatched before the main parser, so it is not in `agenthelm --help`
+    "nudge": ([str(AGENTHELM)], ["nudge"]),  # listed in `agenthelm --help`, but walked as its own root so its names stay `nudge hook` etc.
     "sop": ([str(ORCHESTRATOR / "sop.py"), "--project", "{project}"], []),  # `agenthelm project sop` passes everything on to it
     "case": ([str(ORCHESTRATOR / "case.py")], []),
     "assets": ([str(ORCHESTRATOR / "assets.py")], []),
@@ -252,6 +252,8 @@ def tree(env: dict, prefix: list[str], start: list[str], path: list[str], found:
         found[" ".join([label, *path]).strip()] = (prefix, start, path)
         return
     for name in match.group(1).split(","):
+        if (label, path, name) == ("agenthelm", [], "nudge"):
+            continue  # walked as the "nudge" root (ROOTS): one name per command, the one docs/write-commands.md uses
         tree(env, prefix, start, [*path, name], found, label)
 
 

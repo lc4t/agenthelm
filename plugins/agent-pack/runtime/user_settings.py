@@ -91,8 +91,7 @@ def drift_hint(drift: list[dict], cli: str = "agenthelm") -> str:
     """Profile 的 language 与已渲染文件的语言不一致：只指路到预览入口，不改写任何文件。"""
     wanted, rendered = _(LANGUAGE_NAMES[drift[0]["profile"]]), _(LANGUAGE_NAMES[drift[0]["rendered"]])
     return _("项目文件语言（Profile 的 language）是 {0}，但内容锁记录的上次渲染语言是 {1}（{2}），已有文件仍是{1}。"
-             "运行 {3} fix update-content 预览整份替换（不加 --apply 不写入；你改过的文件默认保留），"
-             "或在 agents-init 的 scripts 目录运行 init_project.py --mode refresh --project <项目> 预览。"
+             "运行 {3} fix update-content 预览整份替换（不加 --apply 不写入；你改过的文件默认保留）。"
              "check 与 update --only content 不会自动改写既有文件。").format(
         wanted, rendered, _("、").join(item["pack"] for item in drift), cli)
 

@@ -1451,6 +1451,14 @@ def local_only_plan(env: Env, project: Path | None, **options: Any) -> dict:
 
 # ---------------------------------------------------------------- report
 
+def has_content_lock(project: Path | None) -> bool:
+    """A readable content lock with at least one pack: the only projects ``update --only content`` can refresh."""
+    try:
+        return bool(project is not None and read_json(project / CONTENT_LOCK).get("packs"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def baseline_less_differences(env: Env, project: Path | None) -> list[str]:
     """Project files that differ from the template with no baseline in the content lock (check's content-differs findings)."""
     try:
@@ -3270,6 +3278,8 @@ def parser() -> argparse.ArgumentParser:
                    help=_("只属于这台机器的目录（.venv、node_modules、缓存）不进云同步盘：check / fix / config（详见 local-only --help）"))
     sub.add_parser("runtime", add_help=False,
                    help=_("用户级运行时：install / update / use / status（日常只需要 Python，不经过 npx）"))
+    sub.add_parser("nudge", add_help=False,
+                   help=_("客户端 hook 的入口：收集 opinion 候选并提醒未决事项（hook 自动调用；nudge install-hooks 为 Cursor 写入 hook，详见 nudge --help）"))
     sub.add_parser("config", add_help=False,
                    help=_("用户级设置：界面语言、语言提示、项目文件语言（config show / language / language-hint / project-language；默认只预览）"))
     sub.add_parser("project", add_help=False,
@@ -3741,9 +3751,12 @@ def main(argv: list[str] | None = None) -> int:
                     if drift:  # a language switch changes no version: point at the preview instead of leaving "nothing to do"
                         payload["message"] += " " + user_settings_module().drift_hint(drift, CLI)
                     differing = baseline_less_differences(env, project) if args.only != "plugins" else []
-                    if differing:  # check lists them (no baseline in the lock); update has nothing to render for them
+                    if differing and has_content_lock(project):  # check lists them (no baseline in the lock); update has nothing to render for them
                         payload["message"] += _("有 {0} 项无基线差异（内容与模板不同，内容锁里没有基线），"
-                                                "请用 {1} fix update-content（或 update --only content --keep {2}）逐个处理。").format(len(differing), CLI, differing[0])
+                                                "请用 {1} update --only content --keep {2}（或 --accept / --append / --merge）逐个处理。").format(len(differing), CLI, differing[0])
+                    elif differing:  # no lock: update --only content does not handle named files either, only fix update-content does
+                        payload["message"] += _("有 {0} 项无基线差异（内容与模板不同，项目没有内容锁），"
+                                                "update --only content 不处理没有内容锁的项目；请用 {1} fix update-content 逐个处理。").format(len(differing), CLI)
             if steps and report["summary"].get("install_state_unknown"):  # other steps exist, but a client's state was not read
                 payload["message"] = " ".join(unreadable_diagnosis(name, reason)["summary"]
                                               for name, reason in report["summary"]["install_state_unknown"].items())

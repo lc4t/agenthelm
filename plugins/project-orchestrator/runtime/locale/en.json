@@ -764,7 +764,7 @@
  "城市鸟类观察": "Urban bird watching",
  "填完后 sop.py validate，再 sop.py activate": "after filling it in, run sop.py validate and then sop.py activate",
  "处理重复": "Handle duplicates",
- "处理项；add-skeleton / profile 后可跟路径 / 字段": "items to handle; after add-skeleton / profile, paths / fields may follow",
+ "处理项；add-skeleton / profile 后可跟路径 / 字段；update-content 是项目内容刷新的另一入口，项目有内容锁时推荐 agenthelm update --only content": "items to handle; after add-skeleton / profile, paths / fields may follow; update-content is another entry to refreshing project content: when the project has a content lock, agenthelm update --only content is recommended",
  "处置一组重复（默认预览；--apply 才写；转发给 agenthelm dedupe）": "Handle one duplicate group (preview by default; --apply writes; forwards to agenthelm dedupe)",
  "处置：{0}": "Disposition: {0}",
  "备注（说明为什么保留）": "Note (why they are kept)",
