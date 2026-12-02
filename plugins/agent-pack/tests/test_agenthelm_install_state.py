@@ -259,6 +259,48 @@ class MarketConflict(Base):
         self.assertEqual(diag["next_command"], f'{agenthelm.CLI} install --client claude --marketplace-source "example/agenthelm#v6.11.0-rc.1"')
         self.assertEqual(path.read_text(), before, "settings.json is never edited")
 
+    def with_release(self, tag: str) -> None:
+        write(self.latest, {**LATEST, "release": {"tag": tag}})
+
+    def test_a_pin_older_than_the_target_gives_steps_and_no_command(self) -> None:
+        path = self.settings({"source": "github", "repo": "example/agenthelm", "ref": "v6.15.0"})
+        before = path.read_text()
+        self.with_release("v6.16.0")
+        self.claude_dir()
+        diag = self.state()
+        self.assertEqual((diag["state"], diag["market_conflict"]["reason"]), ("market-conflict", "pinned"))
+        self.assertIn("next_command", diag)
+        self.assertIsNone(diag["next_command"])
+        self.assertIsNone(diag["modifies_note"])
+        for step in ("v6.16.0", "claude plugin marketplace add example/agenthelm#v6.16.0", f"{agenthelm.CLI} update --client claude --apply"):
+            self.assertIn(step, diag["summary"])
+        self.assertNotIn("--marketplace-source", diag["summary"])
+        self.assertEqual(path.read_text(), before, "settings.json is never edited")
+        code, out = self.run_cli("check", "--latest", str(self.latest), "--no-project", "--client", "claude")
+        self.assertNotIn("下一步（预览）", out)
+        self.assertNotIn("v6.15.0\"", out)
+
+    def test_a_pin_without_a_known_target_keeps_the_old_command(self) -> None:
+        self.settings({"source": "github", "repo": "example/agenthelm", "ref": "v6.15.0"})
+        self.claude_dir()
+        diag = self.state()
+        self.assertEqual(diag["next_command"], f'{agenthelm.CLI} install --client claude --marketplace-source "example/agenthelm#v6.15.0"')
+
+    def test_a_pin_at_the_target_is_no_conflict(self) -> None:
+        self.settings({"source": "github", "repo": "example/agenthelm", "ref": "v6.16.0"})
+        self.with_release("v6.16.0")
+        self.claude_dir()
+        diag = self.state()
+        self.assertEqual((diag["state"], diag["market_conflict"]), ("none", None))
+        self.assertTrue(diag["market_pin"]["at_target"])
+
+    def test_pointing_elsewhere_keeps_the_command_even_with_a_known_target(self) -> None:
+        self.settings({"source": "github", "repo": "someone/else", "ref": "v6.15.0"})
+        self.with_release("v6.16.0")
+        self.claude_dir()
+        diag = self.state()
+        self.assertEqual(diag["next_command"], f'{agenthelm.CLI} install --client claude --marketplace-source "someone/else#v6.15.0"')
+
     def test_a_declaration_pointing_elsewhere(self) -> None:
         self.settings({"source": "github", "repo": "someone/else"})
         self.claude_dir()

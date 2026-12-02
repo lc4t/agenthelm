@@ -9,6 +9,12 @@ discovered set at once. It must then be classified below, otherwise the test fai
   Every one needs its reason and is listed in docs/write-commands.md. The reconciliation tests keep this table honest:
   a command that gains a preview flag must leave it, and a command with a preview flag cannot hide in READ_ONLY or here.
 Every discovered command also gets its ``--help`` checked for Chinese left in English output.
+
+Write behaviour that the sub-command walker cannot see is registered too (#46), and every exception carries its reason:
+* HELP_ONLY_WRITES:      what each HELP_ONLY command does to the disk ("none" or "preview"), reconciled against its ``--help``;
+* DIRECT_WRITE_ACTIONS:  the ``action`` words of ``opinion inbox`` (one parser, many verbs) that write at once, with the reason;
+* OPT_IN_PREVIEW:        commands whose only preview is ``--dry-run`` (so omitting it writes at once).
+Every command that writes without a default preview needs a row in docs/design/write-command-inventory.md (GuardTests).
 """
 from __future__ import annotations
 
@@ -136,6 +142,42 @@ DIRECT_WRITE: dict[str, str] = {
     "nudge hook": "client event consumer: reads a hook JSON on stdin and writes the local de-duplication state; covered by the nudge tests in plugins/agent-pack/tests",
     "assets rebuild": "rebuilds the file index at once; it writes only the machine-local cache $XDG_CACHE_HOME/agenthelm/assets (default ~/.cache), never the project",
 }
+# What each HELP_ONLY command does to the disk, so "help only" never hides a write: "none" = reads only (or writes only a machine-local cache),
+# "preview" = writes only behind --apply. A HELP_ONLY command that writes at once belongs in DIRECT_WRITE instead.
+HELP_ONLY_WRITES: dict[str, tuple[str, str]] = {
+    "memory": ("preview", "create / verify / retire write memory files only with --apply"),
+    "wf": ("none", "interactive finder; its only write is the machine-local cache of the last result list (never the project)"),
+    "case_workspace": ("preview", "migrate writes only with --apply"),
+    "opinion catalog": ("none", "lists templates and rules"),
+    "opinion compose": ("preview", "writes OPINION.md only with --apply"),
+    "opinion profile": ("preview", "writes a Profile only with --apply --confirm <fingerprint>"),
+    "opinion publish": ("preview", "writes the published store only with --apply --confirm <fingerprint>"),
+    "opinion updates": ("none", "read-only check for newer versions"),
+    "opinion compare": ("none", "read-only diff of two Profiles"),
+    "opinion context": ("none", "read-only rule selection"),
+    "opinion lifecycle": ("preview", "writes only with --apply --confirm <fingerprint>"),
+    "init": ("preview", "writes only with --apply"),
+}
+# ``opinion inbox`` is one parser with many ``action`` words. These actions write .opinion/ files at once (no --apply / --dry-run).
+# ``adopt`` previews by default (--apply --confirm <fingerprint>); the read-only actions are run against a project in GuardTests.
+DIRECT_WRITE_ACTIONS: dict[str, str] = {
+    "opinion inbox add": "appends a candidate to .opinion/inbox.json (never replaces one)",
+    "opinion inbox revise": "replaces fields of one candidate in .opinion/inbox.json; the old values are kept in the candidate's history",
+    "opinion inbox decide": "moves candidates between states in .opinion/inbox.json (history kept); needs --confirmed",
+    "opinion inbox present": "records that a candidate was shown, in .opinion/inbox.json",
+    "opinion inbox expire": "returns overdue trial candidates to pending in .opinion/inbox.json; deletes nothing",
+    "opinion inbox gate": "records the ask in .opinion/ask-state.json (--peek reads only, but still creates the empty lock file .opinion/.ask.lock)",
+}
+INBOX_READ_ONLY_ACTIONS: dict[str, list[str]] = {
+    "list": [], "pending": [], "brief": [], "exposure": [], "check": [], "routes": ["list"],
+}
+INBOX_PREVIEW_ACTIONS = ("adopt",)
+# Write commands whose preview is opt-in: --dry-run exists, --apply does not, so omitting the flag writes at once.
+OPT_IN_PREVIEW: dict[str, str] = {
+    "case new": "creates one new CASE.md; never replaces an existing Case (the directory is created exclusively)",
+    "case update": "rewrites CASE.md in place; --expect-sha256 / --expect-updated-at refuse a stale write",
+}
+INVENTORY_DOC = ROOT / "docs" / "design" / "write-command-inventory.md"
 PREVIEW_FLAG = re.compile(r"--(?:apply|dry-run)\b")
 # Write commands that back up the files they replace and let the caller choose where (#80). Reconciled against ``--help`` below,
 # so a command in this list cannot silently lose the flag, and every name must still be a registered PREVIEW command.
@@ -150,6 +192,54 @@ TYPE_SCOPE_FLAGS = {
     "agent-pack sync": ("--only", "--replace-mcp", "--replace-skills", "--scope", "--project-store"),
     "agent-pack reconcile": ("--only", "--replace-mcp", "--replace-skills", "--scope", "--project-store"),
 }
+
+
+def inbox_actions(help_text: str) -> list[str]:
+    """The ``action`` choices of ``opinion inbox``, read from the positional-arguments part of its ``--help``."""
+    match = re.search(r"positional arguments:\s*\{([A-Za-z0-9_,-]+)\}", help_text)
+    return match.group(1).split(",") if match else []
+
+
+def unclassified_inbox_actions(actions: list[str]) -> list[str]:
+    known = {*INBOX_READ_ONLY_ACTIONS, *INBOX_PREVIEW_ACTIONS, *(name.rsplit(" ", 1)[1] for name in DIRECT_WRITE_ACTIONS)}
+    return [action for action in actions if action not in known]
+
+
+def help_only_write_problems(help_only: dict[str, str], writes: dict[str, tuple[str, str]], has_flag) -> list[str]:
+    """Every HELP_ONLY command must declare its disk behaviour, and the declaration must match its ``--help``."""
+    problems = [f"{name}: HELP_ONLY without a HELP_ONLY_WRITES entry" for name in help_only if name not in writes]
+    problems += [f"{name}: HELP_ONLY_WRITES entry without a HELP_ONLY command" for name in writes if name not in help_only]
+    for name, (kind, note) in writes.items():
+        if kind not in ("none", "preview"):
+            problems.append(f"{name}: kind {kind!r} must be 'none' or 'preview' (a command that writes at once belongs in DIRECT_WRITE)")
+        elif not note.strip():
+            problems.append(f"{name}: no note")
+        elif name in help_only and kind == "preview" and not has_flag(name):
+            problems.append(f"{name}: declared 'preview' but its --help offers no --apply/--dry-run")
+        elif name in help_only and kind == "none" and has_flag(name):
+            problems.append(f"{name}: declared 'none' but its --help offers --apply/--dry-run, so it writes")
+    return problems
+
+
+def inventory_rows(text: str) -> set[str]:
+    """Backticked names in the first column of every table row of the inventory document."""
+    names: set[str] = set()
+    for line in text.splitlines():
+        if line.startswith("|"):
+            names.update(re.findall(r"`([^`]+)`", line.split("|")[1]))
+    return names
+
+
+def missing_inventory_rows(names, text: str) -> list[str]:
+    rows = inventory_rows(text)
+    return sorted(name for name in names if name not in rows)
+
+
+def opt_in_preview_problems(preview_help: dict[str, str]) -> list[str]:
+    """PREVIEW commands whose help has --dry-run but no --apply write at once by default; each must be in OPT_IN_PREVIEW."""
+    found = {name for name, text in preview_help.items() if re.search(r"--dry-run\b", text) and not re.search(r"--apply\b", text)}
+    return ([f"{name}: only --dry-run, so it writes at once; register it in OPT_IN_PREVIEW" for name in sorted(found - set(OPT_IN_PREVIEW))]
+            + [f"{name}: in OPT_IN_PREVIEW but its --help is not 'only --dry-run'" for name in sorted(set(OPT_IN_PREVIEW) - found)])
 
 
 def tree(env: dict, prefix: list[str], start: list[str], path: list[str], found: dict, label: str) -> None:
@@ -245,6 +335,51 @@ class EveryCommandTests(unittest.TestCase):
         for name, reason in {**HELP_ONLY, **DIRECT_WRITE}.items():
             self.assertTrue(reason.strip(), name)
 
+    def test_help_only_commands_declare_what_they_write(self) -> None:
+        problems = help_only_write_problems(HELP_ONLY, HELP_ONLY_WRITES, lambda name: bool(PREVIEW_FLAG.search(self.help_text(name))))
+        self.assertEqual(problems, [])
+
+    def test_opt_in_preview_commands_are_registered(self) -> None:
+        self.assertEqual(opt_in_preview_problems({name: self.help_text(name) for name in PREVIEW}), [])
+        for name, reason in OPT_IN_PREVIEW.items():
+            self.assertIn(name, PREVIEW, f"{name}: the --dry-run case must stay a registered PREVIEW command")
+            self.assertTrue(reason.strip(), name)
+
+    def test_every_opinion_inbox_action_is_classified(self) -> None:
+        actions = inbox_actions(self.help_text("opinion inbox"))
+        self.assertGreater(len(actions), 5, "the inbox action list was not found in --help")
+        self.assertEqual(unclassified_inbox_actions(actions), [],
+                         "opinion inbox 新增了 action：登记到 INBOX_READ_ONLY_ACTIONS / INBOX_PREVIEW_ACTIONS / DIRECT_WRITE_ACTIONS（写明原因），并在盘点文档加一行")
+        known = {*INBOX_READ_ONLY_ACTIONS, *INBOX_PREVIEW_ACTIONS, *(name.rsplit(" ", 1)[1] for name in DIRECT_WRITE_ACTIONS)}
+        self.assertEqual(sorted(known - set(actions)), [], "登记表里有已经不存在的 inbox action")
+        for name, reason in DIRECT_WRITE_ACTIONS.items():
+            self.assertTrue(name.startswith("opinion inbox ") and reason.strip(), name)
+
+    def test_opinion_inbox_read_only_actions_change_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory).resolve()
+            manager = [sys.executable, str(PLUGINS / "opinion-manager/runtime/opinion_manager.py"), "inbox"]
+            added = subprocess.run([*manager, "add", "--project", str(project), "--title", "T", "--text", "Rule text", "--scope", "all",
+                                    "--trigger", "when A", "--purpose", "so B", "--exclude", "not C", "--relation", "none"],
+                                   capture_output=True, text=True, env=self.env, timeout=120, check=False)
+            self.assertEqual(added.returncode, 0, added.stderr[-300:])
+
+            def state() -> dict[str, str]:
+                return {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(project.rglob("*")) if path.is_file()}
+
+            for action, extra in INBOX_READ_ONLY_ACTIONS.items():
+                with self.subTest(action=action):
+                    before = state()
+                    completed = subprocess.run([*manager, action, *extra, "--project", str(project)], capture_output=True, text=True,
+                                               env=self.env, timeout=120, check=False)
+                    self.assertEqual(completed.returncode, 0, f"{action}: {completed.stderr[-300:]}")
+                    self.assertEqual(state(), before, f"opinion inbox {action}: registered as read-only but changed the disk")
+
+    def test_every_write_without_a_default_preview_has_an_inventory_row(self) -> None:
+        names = [*DIRECT_WRITE, *DIRECT_WRITE_ACTIONS, *OPT_IN_PREVIEW]
+        self.assertEqual(missing_inventory_rows(names, INVENTORY_DOC.read_text(encoding="utf-8")), [],
+                         f"{INVENTORY_DOC.relative_to(ROOT)} 缺少这些写命令的盘点行（表格第一列用反引号写登记名）")
+
     def test_commands_that_back_up_replaced_files_accept_a_recovery_dir(self) -> None:
         for name in RECOVERY_DIR_FLAG:
             self.assertIn(name, PREVIEW, f"{name} must be a registered write command")
@@ -294,6 +429,48 @@ class EveryCommandTests(unittest.TestCase):
         subprocess.run([sys.executable, str(ORCHESTRATOR / "case.py"), "--project", str(self.project), "new", "--title", "Quarterly report",
                         "--slug", "quarterly", "--goal", "Ship it", "--next-action", "Collect data"], capture_output=True, text=True,
                        env=self.env, check=False, timeout=120)
+
+
+class GuardTests(unittest.TestCase):
+    """Negative cases: each guard must fail on a made-up violation, so none of them can pass by matching nothing."""
+
+    def test_a_new_inbox_action_must_be_classified(self) -> None:
+        text = "usage: x\n\npositional arguments:\n  {add,list,purge}\n\noptions:\n"
+        self.assertEqual(inbox_actions(text), ["add", "list", "purge"])
+        self.assertEqual(unclassified_inbox_actions(inbox_actions(text)), ["purge"])
+        self.assertEqual(inbox_actions("no choices here"), [])
+
+    def test_help_only_needs_a_matching_write_declaration(self) -> None:
+        help_only = {"a": "r", "b": "r", "c": "r"}
+        flags = {"a": False, "b": True, "c": True}
+        ok = {"a": ("none", "reads"), "b": ("preview", "behind --apply"), "c": ("preview", "behind --apply")}
+        self.assertEqual(help_only_write_problems(help_only, ok, flags.get), [])
+        self.assertIn("a: HELP_ONLY without a HELP_ONLY_WRITES entry", help_only_write_problems(help_only, {k: v for k, v in ok.items() if k != "a"}, flags.get))
+        self.assertTrue(help_only_write_problems(help_only, {**ok, "a": ("preview", "x")}, flags.get))   # claims a preview that --help lacks
+        self.assertTrue(help_only_write_problems(help_only, {**ok, "b": ("none", "x")}, flags.get))      # claims read-only but has --apply
+        self.assertTrue(help_only_write_problems(help_only, {**ok, "a": ("direct", "x")}, flags.get))    # a direct writer must leave HELP_ONLY
+        self.assertTrue(help_only_write_problems(help_only, {**ok, "a": ("none", " ")}, flags.get))      # no note
+        self.assertTrue(help_only_write_problems(help_only, {**ok, "z": ("none", "x")}, flags.get))      # entry for a command that is not HELP_ONLY
+
+    def test_a_registered_direct_write_needs_an_inventory_row(self) -> None:
+        document = "| `assets rebuild` | cache |\n| `nudge hook` | state |\nplain `opinion inbox add` text\n| other | `opinion inbox gate` |\n"
+        self.assertEqual(inventory_rows(document), {"assets rebuild", "nudge hook"})   # only the first column of a table row counts
+        self.assertEqual(missing_inventory_rows(["assets rebuild", "nudge hook"], document), [])
+        self.assertEqual(missing_inventory_rows(["assets rebuild", "opinion inbox add", "opinion inbox gate"], document),
+                         ["opinion inbox add", "opinion inbox gate"])
+        self.assertEqual(missing_inventory_rows(["nudge hook"], ""), ["nudge hook"])
+
+    def test_a_dry_run_only_command_must_be_registered(self) -> None:
+        self.assertEqual(opt_in_preview_problems({"case new": "--dry-run", "case update": "--dry-run", "x": "--apply", "y": "--apply --dry-run"}), [])
+        self.assertTrue(opt_in_preview_problems({"case new": "--dry-run", "case update": "--dry-run", "brand-new": "--dry-run"}))
+        self.assertTrue(opt_in_preview_problems({"case new": "--dry-run", "case update": "--apply"}))
+        self.assertTrue(opt_in_preview_problems({"case new": "--dry-run"}))
+
+    def test_the_real_registry_has_no_overlap_between_write_tables(self) -> None:
+        names = [*READ_ONLY, *PREVIEW, *HELP_ONLY, *DIRECT_WRITE]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertTrue(set(DIRECT_WRITE_ACTIONS).isdisjoint(names), "inbox actions are not leaf commands; register them only in DIRECT_WRITE_ACTIONS")
+        self.assertTrue(INVENTORY_DOC.is_file(), INVENTORY_DOC)
 
 
 if __name__ == "__main__":
