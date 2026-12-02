@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_inbox import InboxBase, RUNTIME  # noqa: E402
+from test_inbox import InboxBase  # noqa: E402
 from test_inbox_fields import set_language  # noqa: E402
 
 import inbox  # noqa: E402
@@ -373,12 +373,6 @@ class EnglishInterfaceTests(RouteBase):
                 self.assertEqual(set(value), {"zh", "en"}, key)
                 self.assertTrue(value["zh"] and value["en"], key)
                 self.assertEqual(set(inbox_text.PLACEHOLDER.findall(value["zh"])), set(inbox_text.PLACEHOLDER.findall(value["en"])), key)
-
-    def test_protocol_and_skill_budgets_still_hold(self) -> None:
-        text = inbox_text.protocol("zh", runtime=Path("/" + "r" * 119 + "/opinion_manager.py"), project="/" + "p" * 79, lang="zh",
-                               session="session-0123456789abcdef")
-        self.assertLessEqual(len(text.encode("utf-8")), 3000)
-        self.assertLessEqual((RUNTIME.parent / "skills" / "opinion-manager" / "SKILL.md").stat().st_size, 12554 + 400)
 
     def test_routes_only_supports_list(self) -> None:
         with self.assertRaises(inbox.InboxError):

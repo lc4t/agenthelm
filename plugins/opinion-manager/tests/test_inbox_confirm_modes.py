@@ -13,16 +13,13 @@ from pathlib import Path
 
 RUNTIME = Path(__file__).resolve().parents[1] / "runtime"
 sys.path.insert(0, str(RUNTIME))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import inbox_text  # noqa: E402
+from inbox_budgets import LONG_PROJECT, LONG_RUNTIME, PROTOCOL_BYTES, SESSION  # noqa: E402
 
 SCRIPT = RUNTIME / "opinion_manager.py"
-SESSION = "session-0123456789abcdef"
 ASK_SENTENCES = {"zh": "任务完成或即将完成", "en": "the task is done or nearly done"}
-
-
-LONG_RUNTIME = Path("/" + "r" * 119 + "/opinion_manager.py")  # a realistic long install path: runtime 120 characters, project 80
-LONG_PROJECT = "/" + "p" * 79
 
 
 def protocol(language: str, mode: str, **options: object) -> str:
@@ -54,9 +51,14 @@ class ConfirmModeTests(unittest.TestCase):
         self.assertIn("--cooldown-hours 6", text)
         self.assertIn("--max-per-session 2", text)
 
-    def test_chinese_protocol_stays_within_the_budget_in_every_mode(self) -> None:
-        for mode in ("ask", "digest", "quiet"):
-            self.assertLessEqual(len(protocol("zh", mode).encode("utf-8")), 3000, mode)
+    def test_protocol_stays_within_its_size_guard_in_every_language_and_mode(self) -> None:
+        for language in inbox_text.LANGUAGES:
+            for mode in ("ask", "digest", "quiet"):
+                for options in ({}, {"cooldown": 6, "limit": 2}):
+                    with self.subTest(language=language, mode=mode, options=options):
+                        size = len(protocol(language, mode, **options).encode("utf-8"))
+                        self.assertLessEqual(size, PROTOCOL_BYTES[language], f"{size} bytes; the guard is in inbox_budgets.py")
+        self.assertEqual(set(PROTOCOL_BYTES), set(inbox_text.LANGUAGES), "every language has a guard")
 
     def test_the_size_does_not_grow_with_the_path(self) -> None:
         short = inbox_text.protocol("zh", runtime="/r/om.py", project="/p", lang="zh", session=SESSION, mode="ask")
