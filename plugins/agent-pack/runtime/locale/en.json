@@ -90,6 +90,8 @@
  "HOME 不同：这台 {0}，对方 {1}（外置链接要求一致）": "HOME differs: this machine {0}, the other {1} (externalized links require them to match)",
  "HOME：{0}（项目 {1}，本机 {2}）": "HOME: {0} (project {1}, this machine {2})",
  "JSON 无法解析": "JSON cannot be parsed",
+ "MCP {name}: 本机 PATH 上未找到命令 {command}；先安装它，或在 Profile 里把该服务指向可用的启动命令。钩子与图形界面客户端的 PATH 可能与终端不同，此项仅作提示": "MCP {name}: command {command} not found on this machine's PATH; install it, or point this server at a working launch command in the Profile. The PATH of hooks and graphical clients may differ from your terminal, so this is only a hint.",
+ "MCP {name}: 项目目录下未找到可执行文件 {command}；先创建它，或在 Profile 里把该服务指向可用的启动命令。钩子与图形界面客户端的 PATH 可能与终端不同，此项仅作提示": "MCP {name}: no executable {command} found under the project directory; create it, or point this server at a working launch command in the Profile. The PATH of hooks and graphical clients may differ from your terminal, so this is only a hint.",
  "MCP 副本不可由工具归档：配置文件可能含本地凭据，本工具不编辑它，只给手工命令": "MCP copies cannot be archived by this tool: the config file may hold local credentials, so it is not edited; only manual commands are given",
  "MCP 提示（不算重复）": "MCP hints (not duplicates)",
  "MCP 条目只能复制，不支持 --mode link": "An MCP entry can only be copied; --mode link is not supported",
