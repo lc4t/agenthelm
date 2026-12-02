@@ -3,7 +3,7 @@
 * 旧项目由 ``git archive <tag>`` 取出的**旧版 init_project.py** 生成（不是手写的夹具），所以旧版本真实的
   模板、内容锁和 Profile 形状都被覆盖。
 * 取不到 tag 时整个测试 skip 并写明原因与补救（``git fetch --tags``；CI 的 ``fetch-depth: 0`` 会带上全部 tag）。
-  设置 ``AGENTHELM_REQUIRE_TAGS=1``（tests.yml 里专门的步骤已设置）后，缺 tag 改为失败，避免 CI 静默通过。
+  设置 ``AGENTHELM_REQUIRE_TAGS=1``（tests.yml 的 unittest 作业对整个作业设置）后，缺 tag 改为失败，避免 CI 静默通过。
 * 断言的是“用户数据怎样被处置”：unchanged / local-only / clean / modified / missing / kept-by-decision，
   自有 Profile 字段，新增必需骨架路径被占用。
 
