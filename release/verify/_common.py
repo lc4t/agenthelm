@@ -36,7 +36,6 @@ from typing import Any, Callable
 REPO = Path(__file__).resolve().parents[2]
 ENV_REQUIRE_TAGS = "AGENTHELM_REQUIRE_TAGS"
 BAD_DEFAULT_EXITS = (2, 126, 127)  # argparse usage error, "not executable", "command not found"
-TOKENS = ("tree", "runtime", "home", "project", "work", "bin", "latest")
 TREE_EXCLUDE = (".git",)
 TEXT_KEEP = 40_000
 

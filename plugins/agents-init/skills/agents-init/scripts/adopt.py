@@ -28,8 +28,6 @@ AGENTS = Path("AGENTS.md")
 CLAUDE = Path("CLAUDE.md")
 USER_FILE = Path("AGENT.USER.md")
 RULES_FILE = Path("AGENT.RULES.md")
-AGENTS_POLICIES = ("keep", "append", "split", "side-by-side")
-CLAUDE_POLICIES = ("keep", "add-import")
 ROUTE_DESTINATIONS = ("agents", "rules", "user", "opinion", "sop")
 # 名字像“工作容器”的顶层目录：登记为 work.assets.roots 后可被查找，内容不动。
 CONTAINER_NAMES = {"cases", "case", "tasks", "task", "projects", "project", "work", "jobs", "案例", "项目", "事项", "任务", "工作"}

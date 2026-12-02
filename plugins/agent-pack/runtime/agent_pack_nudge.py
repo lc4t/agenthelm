@@ -68,10 +68,6 @@ DEFAULTS: dict[str, Any] = {
 
 # ---------------------------------------------------------------- configuration
 
-def _positive_int(value: Any, fallback: int) -> int:
-    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 1 else fallback
-
-
 def _words(value: Any, fallback: list[str]) -> list[str]:
     if isinstance(value, list) and value and all(isinstance(item, str) and item.strip() for item in value):
         return [item.strip().lower() for item in value]

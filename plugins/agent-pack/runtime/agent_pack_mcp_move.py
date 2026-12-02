@@ -76,10 +76,6 @@ def entry_hash(entry: Any) -> str:
     return hashlib.sha256(json.dumps(entry, sort_keys=True).encode("utf-8")).hexdigest()
 
 
-def _short(entry: Any) -> str:
-    return entry_hash(entry)[:16]
-
-
 def _native():
     import agent_pack_native_package  # noqa: PLC0415 - shipped next to this file
     return agent_pack_native_package

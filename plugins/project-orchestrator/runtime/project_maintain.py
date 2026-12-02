@@ -276,15 +276,6 @@ def _check_runtime(provider: Any, env: Any, latest: dict | None, findings: list[
 
 FIXES = ("rebuild-index", "update-plugins", "update-content", "install-runtime", "update-runtime", "add-entry",
          "add-skeleton", "profile", "repair-lock", "case-naming", "sync-folder", "local-only")
-# 可以带目标的处理项：fix add-skeleton <路径…>、fix profile <字段…>
-TARGETED = ("add-skeleton", "profile")
-
-
-def split_targets(ids: list[str]) -> tuple[list[str], list[str]]:
-    """``["add-skeleton", "a.md"]`` -> (["add-skeleton"], ["a.md"]); other ids are returned unchanged."""
-    if ids and ids[0] in TARGETED:
-        return ids[:1], ids[1:]
-    return ids, []
 
 
 def available_ids(provider: Any) -> list[str]:
