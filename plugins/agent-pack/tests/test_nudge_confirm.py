@@ -151,6 +151,74 @@ class ConfirmTests(unittest.TestCase):
         if as_json.returncode == 0:
             self.assertEqual(json.loads(as_json.stdout)["config"]["confirm"], "digest")
 
+    # -- session-start summary of the quiet and digest modes
+    def start_output(self, config: dict, session: str = "s1") -> dict:
+        payload = {"session_id": session, "cwd": str(self.project), "source": "startup"}
+        return nudge.session_start(agenthelm, self.env, payload, "claude", self.project, config) or {}
+
+    def test_quiet_and_digest_show_a_summary_line_from_one_pending_candidate(self) -> None:
+        self.capture("规则一", "s1")
+        for mode in ("quiet", "digest"):
+            with self.subTest(mode=mode), mock.patch.object(nudge.time, "time", lambda: 1_000_000.0 + (0 if mode == "quiet" else 10**7)):
+                output = self.start_output(merged(confirm=mode))
+                self.assertEqual(output["systemMessage"], "[Opinion] 有 1 条候选等你确认，尚未生效。想处理时说“看候选”。")
+                context = output["hookSpecificOutput"]["additionalContext"]
+                self.assertIn("inbox ask --user-initiated", context)
+                self.assertIn("adopt --apply --shown", context)
+                self.assertNotIn("任务间隙", context)
+
+    def test_the_summary_is_rate_limited_by_reminder_repeat_hours(self) -> None:
+        self.capture("规则一", "s1")
+        clock = [1_000_000.0]
+        with mock.patch.object(nudge.time, "time", lambda: clock[0]):
+            config = merged(confirm="quiet")
+            self.assertIn("systemMessage", self.start_output(config))
+            clock[0] += 23 * 3600
+            self.assertNotIn("systemMessage", self.start_output(config, "s2"))
+            clock[0] += 3600
+            self.assertIn("systemMessage", self.start_output(config, "s3"))
+
+    def test_nothing_pending_means_no_summary_and_ask_keeps_its_thresholds(self) -> None:
+        for mode in ("quiet", "digest"):
+            self.assertNotIn("systemMessage", self.start_output(merged(confirm=mode)), mode)
+        self.capture("规则一", "s1")
+        self.assertNotIn("systemMessage", self.start_output(merged(confirm="ask")), "one pending candidate stays below the ask threshold")
+        self.assertIn("systemMessage", self.start_output(merged(confirm="ask", pending_threshold=1)))
+
+    def test_ask_mode_reminder_text_is_unchanged(self) -> None:
+        summary = {"pending": 6, "oldest_days": 0.0, "trial": 0}
+        text = nudge.reminder_text(summary, merged())
+        self.assertTrue(text.startswith("[Opinion] 有 6 条候选观点待确认"))
+        self.assertIsNone(nudge.reminder_text({**summary, "pending": 4}, merged()))
+
+    def test_status_shows_the_gate_and_the_quiet_summary(self) -> None:
+        def run(*options: str) -> subprocess.CompletedProcess:
+            return subprocess.run([sys.executable, str(self.manager), "nudge", "status", "--project", str(self.project), *options],
+                                  capture_output=True, text=True, check=True, env={**os.environ, "HOME": str(self.home)})
+        self.capture("规则一", "s1")
+        first = json.loads(run("--output", "json").stdout)
+        self.assertEqual(first["ask_gate"], {"allowed": True, "reason": "ok", "last_allowed_at": None, "next_allowed_at": None, "suppressed": 0})
+        self.assertIn("现在可以询问", run().stdout)
+        manager = str(nudge.find_manager(agenthelm, self.env))
+        for session in ("s1", "a2"):
+            subprocess.run([sys.executable, manager, "inbox", "ask", "--project", str(self.project), "--session", session], capture_output=True, text=True, check=True)
+        second = json.loads(run("--output", "json").stdout)["ask_gate"]
+        self.assertEqual((second["allowed"], second["reason"], second["suppressed"]), (False, "cooldown", 1))
+        self.assertIsNotNone(second["next_allowed_at"])
+        self.assertIn("冷却中", run().stdout)
+        self.assertIn("累计被节流 1 次", run().stdout)
+        config_file = self.home / ".config" / "agenthelm" / "config.json"
+        config_file.parent.mkdir(parents=True)
+        config_file.write_text(json.dumps({"nudge": {"confirm": "quiet"}}), encoding="utf-8")
+        self.assertIn("想处理时说“看候选”", run().stdout)
+
+    def test_status_without_an_inbox_has_no_gate_and_creates_nothing(self) -> None:
+        before = sorted(path.name for path in (self.project / ".opinion").iterdir())
+        done = subprocess.run([sys.executable, str(self.manager), "nudge", "status", "--project", str(self.project), "--output", "json"],
+                              capture_output=True, text=True, check=True, env={**os.environ, "HOME": str(self.home)})
+        self.assertNotIn("ask_gate", json.loads(done.stdout))
+        self.assertEqual(sorted(path.name for path in (self.project / ".opinion").iterdir()), before)
+
 
 if __name__ == "__main__":
     unittest.main()

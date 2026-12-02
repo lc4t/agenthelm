@@ -780,7 +780,8 @@ def gate(root: Path, args: argparse.Namespace) -> dict[str, Any]:
     return {"ok": True, "status": "written" if recorded else "read-only", "allowed": allowed, "reason": reason, "peek": bool(args.peek),
             "recorded": recorded, "cooldown_hours": cooldown, "max_per_session": limit, "session": args.session or "",
             "session_count": count + (1 if recorded and args.session else 0), "last_allowed_at": state.get("last_allowed_at"),
-            "next_allowed_at": next_allowed, "message": say(f"gate_{reason}")}
+            "next_allowed_at": next_allowed, "message": say(f"gate_{reason}"),
+            **({"suppressed": state["suppressed"]} if state.get("suppressed") else {})}
 
 
 def askable(data: dict[str, Any], session: str | None) -> list[dict[str, Any]]:
