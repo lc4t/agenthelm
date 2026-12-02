@@ -522,6 +522,12 @@ def cached_plugin_list(env: Env, driver: dict) -> dict:
     name = driver["id"]
     if name not in env.cli_list_cache:
         result = cli_plugin_list(env, driver)
+        if result.get("ok"):
+            sys.path.insert(0, str(RUNTIME_DIR))
+            import agent_pack_probe  # noqa: PLC0415 - shipped next to this file
+
+            if not agent_pack_probe.plugin_list_shape_known(result):  # only ``[]`` means "no plugins"; any other shape is unknown
+                result = {"ok": False, "evidence": "unknown", "reason": "unexpected-shape"}
         env.cli_list_cache[name] = result
         if result.get("ok"):
             env.cli_read_failures.pop(name, None)
@@ -1015,12 +1021,18 @@ def _advice(diag: dict, client: str) -> dict:
 READ_FAILURE_REASONS = {
     "invalid-probe": N_("读取命令的声明无效"), "not-found": N_("找不到客户端命令"), "timeout": N_("命令超时"),
     "unreadable": N_("命令无法运行"), "nonzero-exit": N_("命令以非零退出码结束"), "too-large": N_("命令输出过大"),
-    "unexpected-format": N_("命令输出不是预期的 JSON")}
+    "unexpected-format": N_("命令输出不是预期的 JSON"), "unexpected-shape": N_("命令输出的 JSON 不是插件列表（数组）")}
 UNKNOWN_STATE_LABEL = N_("状态未知")
 
 
 def read_failure_text(reason: str) -> str:
     return _(READ_FAILURE_REASONS[reason]) if reason in READ_FAILURE_REASONS else _("原因未知")
+
+
+def unknown_install_note(client: str, reason: str) -> str:
+    """Said beside an ``install`` step of a client whose own list could not be read: the step stays as asked for, and the
+    current install state is not known."""
+    return _("{0} 当前安装状态未读到（{1}），不知道是否已装；这一步按你的要求列出。").format(display_name(client), read_failure_text(reason))
 
 
 def unreadable_diagnosis(client: str, reason: str) -> dict:
@@ -2395,6 +2407,8 @@ def install_steps(env: Env, latest: dict, clients: list[str], plugins: list[str]
                 steps.append(bundle_dir_step(env, driver, plugin, latest, source, replace=False, target=targets[plugin],
                                              skipped=already_installed_reason(present[plugin], targets[plugin]) if present[plugin] else None,
                                              first=index == 0))
+                if client in env.cli_read_failures:  # the step is what the user asked for; whether it is needed is not known
+                    steps[-1].note = unknown_install_note(client, env.cli_read_failures[client])
         elif kind == "marketplace-cli":
             name = display_name(client)
             command, blocked = _step_command(env, driver, "add_source", slug=slug, marketplace=MARKETPLACE)
@@ -3664,6 +3678,9 @@ def main(argv: list[str] | None = None) -> int:
                                     child_env=env.child_environment(), env=env)
             payload: dict = {"ok": step_outcome_ok(results), "applied": args.apply, "latest": origin,
                              "clients": clients, "steps": results}
+            unread = {name: env.cli_read_failures[name] for name in clients if name in env.cli_read_failures}
+            if unread:  # only when a client's list could not be read, so every other payload keeps its exact shape
+                payload["install_state_unknown"] = unread
         elif args.command == "update":
             report = run_check(env, project, latest_source=args.latest, max_age=0, clients=args.client, source=args.source)
             origin = report["latest"]["source"]
@@ -3704,6 +3721,10 @@ def main(argv: list[str] | None = None) -> int:
                     # 区块归属文件被删除：refresh 默认跳过缺失文件，不能说「没有需要更新的内容」
                     payload["message"] = _("项目里缺少 {0}（接管项目登记了受管区块）。重建带区块标记的文件：{1} update --only content {2} --apply（缺失文件没有本地内容，不需要 --confirm-discard）。").format(
                         _("、").join(lost), CLI, " ".join(f"--accept {path}" for path in lost))
+                elif report["summary"].get("install_state_unknown") and args.only != "content":  # not "nothing to update": nothing was read
+                    payload["message"] = _("没有生成更新步骤：{0}").format(
+                        " ".join(unreadable_diagnosis(name, reason)["summary"]
+                                 for name, reason in report["summary"]["install_state_unknown"].items()))
                 else:
                     payload["message"] = _("没有需要更新的内容。")
                     drift = (report.get("language") or {}).get("drift") if args.only != "plugins" else None
@@ -3713,6 +3734,9 @@ def main(argv: list[str] | None = None) -> int:
                     if differing:  # check lists them (no baseline in the lock); update has nothing to render for them
                         payload["message"] += _("有 {0} 项无基线差异（内容与模板不同，内容锁里没有基线），"
                                                 "请用 {1} fix update-content（或 update --only content --keep {2}）逐个处理。").format(len(differing), CLI, differing[0])
+            if steps and report["summary"].get("install_state_unknown"):  # other steps exist, but a client's state was not read
+                payload["message"] = " ".join(unreadable_diagnosis(name, reason)["summary"]
+                                              for name, reason in report["summary"]["install_state_unknown"].items())
         else:  # migrate
             names = set(latest.get("plugins", {}))
             artifacts = legacy_artifacts(env, names)

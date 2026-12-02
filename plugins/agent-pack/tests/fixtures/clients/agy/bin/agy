@@ -41,6 +41,9 @@ if args == ["--version"]:
 elif args[:2] == ["plugin", "list"]:
     if os.environ.get("AGY_STUB_LIST_FAIL"):
         fail("list failed")
+    if "AGY_STUB_LIST_RAW" in os.environ:  # exit 0 with exactly this text on stdout: an unexpected JSON shape, or no JSON
+        sys.stdout.write(os.environ["AGY_STUB_LIST_RAW"])
+        raise SystemExit(0)
     rows = []
     for name, info in sorted(load().items()):
         path = plugins_dir / name

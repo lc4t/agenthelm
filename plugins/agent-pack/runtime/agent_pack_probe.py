@@ -31,7 +31,8 @@ DEFAULT_TIMEOUT = 10.0
 MAX_OUTPUT = 1024 * 1024  # bytes read from the chosen stream; more than this is ``too-large``, never parsed
 
 # ``reason`` of a failed probe (English identifiers, data): the caller decides how to word them.
-REASONS = ("invalid-probe", "not-found", "timeout", "unreadable", "nonzero-exit", "too-large", "unexpected-format")
+REASONS = ("invalid-probe", "not-found", "timeout", "unreadable", "nonzero-exit", "too-large", "unexpected-format",
+           "unexpected-shape")
 
 
 def default_runner(argv: list[str], timeout: float) -> tuple[int, bytes, bytes]:
@@ -126,3 +127,11 @@ def plugin_entries(result: dict) -> list[dict]:
     data = data.get("plugins") if isinstance(data, dict) else data
     return ([item for item in data if isinstance(item, dict) and isinstance(item.get("name"), str)]
             if isinstance(data, list) else [])
+
+
+def plugin_list_shape_known(result: dict) -> bool:
+    """True when a successful plugin-list probe answered with the one shape read as a list of plugins: a JSON array whose
+    items are all objects (``[]`` is an empty list). Anything else (an object, a string, a number, an array holding a
+    non-object) is an unknown shape: it says nothing about what is installed."""
+    data = result.get("data") if result.get("ok") else None
+    return isinstance(data, list) and all(isinstance(item, dict) for item in data)
