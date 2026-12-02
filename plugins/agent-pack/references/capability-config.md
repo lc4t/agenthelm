@@ -199,3 +199,15 @@ Codex 同步会写入 `~/.agents/plugins/plugins/<name>` 可移植包、`.codex-
 `transfer --update` 允许更新已有同名 Skill / MCP；默认预览列出变化路径、Skill 前后摘要和 MCP 变化的键名，不显示配置值。只有同时加 `--apply` 才替换，旧内容进入本机恢复目录，失败时回滚。MCP Tool `agent_pack_transfer` 提供等价的 `update` / `apply` 参数。
 
 `check` / SessionStart 本地比较检测到的客户端与项目声明；一致时不增加提示，联网版本检查失败也不会阻止差异提示。只关闭能力检查可在本机用户配置设置 `capability_check_ignored_clients: ["cursor"]`；忽略整个客户端沿用 `agenthelm config ignore-client cursor --apply`。多机完整步骤见 [README](../../../README.md#A-机新增能力B-机同步)。
+
+## 共用密钥文件：`credential_env_file: "user:<名称>"`
+
+多个项目共用同一个服务时，把 `credential_env_file` 写成 `user:<名称>`，指向用户级固定目录里的 dotenv 文件，不必把密钥复制进每个项目。写法与项目内路径二选一，一个 Profile 只有一个 `credential_env_file`。
+
+- **位置**：`$XDG_CONFIG_HOME/agenthelm/credentials/<名称>`；未设置 `XDG_CONFIG_HOME` 时为 `~/.config/agenthelm/credentials/<名称>`。文件由你手工创建，工具不创建文件，也不写值。
+- **名称**：只允许字母、数字、`.`、`_`、`-`（1 到 128 个字符），不含路径分隔符、`..`，不能只由点组成。绝对路径、`~/` 与空名称一律拒绝。
+- **文件检查**：必须是普通文件，符号链接一律拒绝；文件权限必须是 `0600` 或更严；所在目录（`credentials`）不得对组或其他人可写（目录本身可以是你的 dotfiles 管理的符号链接，解析后的位置同样检查）。`doctor`、`sync` 预览与 `--apply` 使用同一套检查，启动时 launcher 对符号链接与权限再检查一次。
+- **按引用注入**：launcher 只把该 MCP 条目用 `${VAR}` 引用到的键放进子进程环境，文件里其他服务的键不进入。项目内路径的 `credential_env_file` 行为不变（整份文件都注入）。
+- **输出**：提示与错误只含 `user:<名称>` 和键名，不含值，也不含本机路径。`sync` 写入客户端的内容与项目内文件一致，只有 `${VAR}` 引用和 launcher 参数。
+- **升级顺序**：旧版运行时不认识 `user:`，会把它当项目内路径，并显式报 `credential env file missing or unsafe`，不会静默错用。使用该写法前，先把所有会同步这个项目的机器升级到本版本。
+- **对既有项目**：不写 `user:` 则行为与输出不变。
