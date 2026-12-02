@@ -135,11 +135,10 @@ class AcceptanceTests(CaseStateCase):
 
 class PathTests(CaseStateCase):
     def test_outside_paths_are_reported(self) -> None:
-        for authority in ("/srv/shared/cases.jsonl", "../elsewhere/cases.jsonl", "~/cases.jsonl"):
+        for number, authority in enumerate(("/srv/shared/cases.jsonl", "../elsewhere/cases.jsonl", "~/cases.jsonl")):
             with self.subTest(authority=authority):
-                root = self.project(authority, name="outside")
+                root = self.project(authority, name=f"outside{number}")
                 self.assertEqual(self.state_ids(self.health(root)), {"case-state:outside"})
-                shutil.rmtree(root)
 
     def test_absolute_path_back_into_the_project_is_not_reported(self) -> None:
         root = self.project("x", name="inside")
@@ -227,9 +226,9 @@ class PathTests(CaseStateCase):
 
 class UndeclaredTests(CaseStateCase):
     def test_projects_without_an_authority_get_no_state_output(self) -> None:
-        for authority in (..., "", 5, None):
+        for number, authority in enumerate((..., "", 5, None)):
             with self.subTest(authority=authority):
-                root = self.project(authority, name="plain" + str(abs(hash(repr(authority))) % 1000))
+                root = self.project(authority, name=f"plain{number}")
                 data = self.health(root)
                 self.assertEqual(self.state_ids(data), set())
                 self.assertFalse(any("Case 状态" in line for line in data["ok"]), data["ok"])
