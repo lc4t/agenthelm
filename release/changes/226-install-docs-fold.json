@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "README 与 INSTALL 把 npx 安装放在最前面作为主路径，其余客户端的安装方式收进「按客户端」折叠段；所有命令与说明保留，无需任何操作。",
+    "en": "README and INSTALL lead with the npx install as the main path and fold the per-client install instructions into a collapsible section; every command and note is kept and no action is needed."
+  },
+  "changes": [
+    {
+      "scope": "suite",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "off",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}
