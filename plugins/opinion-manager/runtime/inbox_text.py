@@ -41,12 +41,12 @@ MESSAGES: dict[str, dict[str, str]] = {
 6. Relay and confirm in the language the user is using.""",
     },
     "protocol_ask": {
-        "zh": "确认（ask）：下文 inbox 命令的 python3 前缀与 --project 同第 2 条，只换子命令与参数。本会话暂存了候选、任务完成或即将完成、要向用户确认前，先运行 inbox gate{session}{gate_options}；allowed 为 false 则不问，继续工作。可以问时，用编号列表请用户裁决：正式采纳 / 项目内试行 / 暂缓 / 丢弃；展示时运行 inbox present <编号…> 记录快照。用户之后更新需求本身不触发确认。\n   {handle}",
-        "en": "Confirmation (ask): the inbox commands below use the same python3 prefix and --project as the one in item 2, with only the subcommand and arguments changed. When you stashed candidates in this session, the task is done or nearly done and you are about to confirm with the user, first run inbox gate{session}{gate_options}; if allowed is false, do not ask and keep working. When allowed, ask as a numbered list: adopt as formal / trial in this project / hold / discard; while showing it, run inbox present <ids...> to record the snapshot. The user later updating a requirement is not itself a reason to confirm.\n   {handle}",
+        "zh": "确认（ask）：下文 inbox 命令的 python3 前缀与 --project 同第 2 条，只换子命令与参数。本会话暂存了候选、任务完成或即将完成、要向用户确认前，只运行 inbox ask{session}{gate_options}：返回 status 为 silent 就不问，继续工作；返回候选清单时，用编号列表请用户裁决：正式采纳 / 项目内试行 / 暂缓 / 丢弃（展示快照已由该命令记录，不必再运行 present）。用户之后更新需求本身不触发确认。\n   {handle}",
+        "en": "Confirmation (ask): the inbox commands below use the same python3 prefix and --project as the one in item 2, with only the subcommand and arguments changed. When you stashed candidates in this session, the task is done or nearly done and you are about to confirm with the user, run only inbox ask{session}{gate_options}: if the status is silent, do not ask and keep working; when it returns the candidate list, ask as a numbered list: adopt as formal / trial in this project / hold / discard (the command already records the shown snapshot, so there is no need to run present). The user later updating a requirement is not itself a reason to confirm.\n   {handle}",
     },
     "protocol_digest": {
-        "zh": "确认（digest）：下文 inbox 命令的 python3 前缀与 --project 同第 2 条，只换子命令与参数。对话里不单独询问。本会话暂存了候选时，只在任务回复末尾顺带一句说明有几条待处理，每会话至多一次；用户想处理时，用编号列表展示全文并运行 inbox present <编号…>。其余由会话开始的汇总提示。\n   {handle}",
-        "en": "Confirmation (digest): the inbox commands below use the same python3 prefix and --project as the one in item 2, with only the subcommand and arguments changed. Do not interrupt the conversation with a separate ask. When you stashed candidates in this session, add one closing sentence to a task reply saying how many are waiting, at most once per session; when the user wants to handle them, show the full numbered list and run inbox present <ids...>. The rest is covered by the summary at session start.\n   {handle}",
+        "zh": "确认（digest）：下文 inbox 命令的 python3 前缀与 --project 同第 2 条，只换子命令与参数。对话里不单独询问。本会话暂存了候选时，在任务回复末尾顺带一句前，先运行 inbox ask{session}{gate_options} --digest：返回 silent 就不说；否则原样附上返回的 line。用户想处理时，运行 inbox ask --user-initiated{session} 取回全文，用编号列表展示。其余由会话开始的汇总提示。\n   {handle}",
+        "en": "Confirmation (digest): the inbox commands below use the same python3 prefix and --project as the one in item 2, with only the subcommand and arguments changed. Do not interrupt the conversation with a separate ask. When you stashed candidates in this session, before adding one closing sentence to a task reply, run inbox ask{session}{gate_options} --digest: if the status is silent, say nothing; otherwise append the returned line as it is. When the user wants to handle them, run inbox ask --user-initiated{session} to fetch the full text and show it as a numbered list. The rest is covered by the summary at session start.\n   {handle}",
     },
     "protocol_quiet": {
         "zh": "确认（quiet）：下文 inbox 命令的 python3 前缀与 --project 同第 2 条，只换子命令与参数。不要在对话里主动提起候选，只由会话开始的汇总提示。用户主动询问或要求处理时，用编号列表展示全文并运行 inbox present <编号…>。\n   {handle}",
@@ -56,6 +56,9 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "表态后记录：inbox decide <编号…> --to trial|held|rejected --confirmed\n   用户说“采纳”时不要 decide：运行 inbox adopt <编号…> --lang {lang} 预览（零写入）。shown_matches 为真、无 blocked、无冲突时，视为已确认，直接加 --apply --confirm <confirmation_sha256> 写入并读回，告知结果与回退方式（上一个 Profile 版本仍在 .opinion/profiles/ 下）；否则展示预览差异后再问一次。「已批准」不等于「已生效」：只有 adopt --apply 成功才写入 OPINION.md。",
         "en": "After a decision, record it: inbox decide <ids...> --to trial|held|rejected --confirmed\n   When the user says \"adopt\", do not decide: run inbox adopt <ids...> --lang {lang} to preview (writes nothing). If shown_matches is true with no blocked and no conflicts, treat it as confirmed and add --apply --confirm <confirmation_sha256> to write and read back, then tell the user the result and how to go back (the previous Profile version is still under .opinion/profiles/); otherwise show the preview differences and ask once more. \"Approved\" is not \"in effect\": OPINION.md is written only when adopt --apply succeeds.",
     },
+    "exposure_ask_state": {
+        "zh": "询问节流状态 .opinion/ask-state.json（只含时间戳与会话 ID，不含候选内容）同样在 .opinion/ 下：",
+        "en": "The ask-throttle state .opinion/ask-state.json (timestamps and session ids only, no candidate content) is also under .opinion/:"},
     "exposure_notice": {
         "zh": "收件箱会把你的原话保存在 .opinion/inbox.json，其中可能含敏感信息。启用本功能的项目建议保持私有；"
               "若要公开仓库或让他人看到，是否排除 .opinion/ 及其中内容由你决定。本工具不会替你决定，也不会修改 .gitignore。",
@@ -112,6 +115,16 @@ MESSAGES: dict[str, dict[str, str]] = {
     "check_clean": {"zh": "没有缺少条件或目的的候选，OPINION.md 里也没有需要补全的行。", "en": "No candidate lacks a trigger or purpose, and no line in OPINION.md needs completing."},
     "err_cooldown": {"zh": "--cooldown-hours 不能为负数", "en": "--cooldown-hours must not be negative"},
     "err_max_per_session": {"zh": "--max-per-session 必须是正整数", "en": "--max-per-session must be a positive integer"},
+    "ask_silent_cooldown": {"zh": "距上次询问不足冷却时间：本次不要询问，继续工作。", "en": "Still within the cooldown since the last ask: do not ask this time, keep working."},
+    "ask_silent_session_limit": {"zh": "本会话已询问到上限：本次不要询问，继续工作。", "en": "This session has reached its ask limit: do not ask this time, keep working."},
+    "ask_silent_nothing": {"zh": "没有可询问的待确认候选：本次不要询问，继续工作。", "en": "There are no pending candidates to ask about: do not ask this time, keep working."},
+    "ask_ok": {"zh": "可以询问：用编号列表向用户展示 candidates，请其裁决（采纳 / 试行 / 暂缓 / 丢弃）；展示快照已记录。", "en": "An ask is allowed: show candidates to the user as a numbered list and let them decide (adopt / trial / hold / discard); the shown snapshot is recorded."},
+    "ask_peek_ok": {"zh": "可以询问（只读，未记账、未记录展示）。", "en": "An ask is allowed (read-only: nothing counted, nothing recorded as shown)."},
+    "ask_digest_ok": {"zh": "可以说一句：原样附上 line；候选全文尚未展示。", "en": "You may say one sentence: append line as it is; the candidate text has not been shown yet."},
+    "ask_digest_line": {"zh": "[Opinion] 有 {count} 条候选等你确认，尚未生效。想处理时说“看候选”。", "en": "[Opinion] {count} candidate(s) are waiting for your confirmation and are not in effect yet. Say \"show candidates\" when you want to handle them."},
+    "ask_hint": {"zh": "已暂存；现在不要询问用户。收尾时若确需确认，只运行 python3 {runtime} inbox ask --project {project}{session}；返回 silent 就不提。",
+                 "en": "Stashed; do not ask the user now. If you really must confirm at the end, run only python3 {runtime} inbox ask --project {project}{session}; if it returns silent, say nothing."},
+    "err_ask_initiated": {"zh": "--user-initiated 不能与 --digest 或 --peek 同用", "en": "--user-initiated cannot be combined with --digest or --peek"},
     "gate_ok": {"zh": "可以询问。", "en": "An ask is allowed."},
     "gate_cooldown": {"zh": "距上次询问不足冷却时间：本次不要询问。", "en": "Still within the cooldown since the last ask: do not ask this time."},
     "gate_session_limit": {"zh": "本会话已询问到上限：本次不要询问。", "en": "This session has reached its ask limit: do not ask this time."},
@@ -207,7 +220,7 @@ PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
 
 # protocol 里的 {runtime} {project} 会被模型原样当作命令行执行，代入的路径必须经 shell 引用（POSIX）。
-COMMAND_MESSAGES = {"protocol", "protocol_ask", "protocol_digest", "protocol_quiet", "protocol_handle"}
+COMMAND_MESSAGES = {"ask_hint", "protocol", "protocol_ask", "protocol_digest", "protocol_quiet", "protocol_handle"}
 PATH_FIELDS = ("runtime", "project")
 
 

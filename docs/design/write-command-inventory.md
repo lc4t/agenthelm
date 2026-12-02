@@ -41,6 +41,7 @@
 | `opinion inbox decide` | 同上文件：改候选状态（试行、暂缓、丢弃等），历史保留；需要 `--confirmed` | 无预览。直接调用：`SKILL.md`（1 处）、`nudge_text.py`（2 个注入模板，带 `--confirmed`） |
 | `opinion inbox present` | 同上文件：记录候选已展示及快照 | 无预览。文档与模板里没有直接调用，由协议流程内部使用 |
 | `opinion inbox expire` | 同上文件：把超期的试行候选退回 `pending`，不删除 | 无预览。文档与模板里没有直接调用 |
+| `opinion inbox ask` | 放行时写项目文件 `.opinion/ask-state.json`（记账）与 `.opinion/inbox.json`（展示快照）；被限制时只累加 `ask-state.json` 里的 `suppressed` 计数；`--peek` 与 `--user-initiated` 不记账（后者仍记展示快照）；与 `gate` 一样会创建空锁文件 `.opinion/.ask.lock` | 无预览。直接调用：协议（`inbox brief` 生成）与 `inbox add` 返回的 `ask_hint` 让 Agent 运行它 |
 | `opinion inbox gate` | 项目文件 `.opinion/ask-state.json`（记录一次询问，决定能否再问）；`--peek` 只读，但**实测仍会创建空锁文件 `.opinion/.ask.lock`** | 无预览。直接调用：`nudge.md`（3 处，协议要求 Agent 先运行 `inbox gate`） |
 | `assets rebuild` | 用户级缓存 `$XDG_CACHE_HOME/agenthelm/assets`（缺省 `~/.cache`）：重建文件索引并替换旧索引，不写项目；指纹未变时返回 `no-op`；`--force` 强制重建 | 无预览。文档与模板里没有直接调用；`assets.py` 的错误提示会让用户先运行 `rebuild`。`assets` 的查询类命令默认先增量刷新同一缓存，`--no-refresh` 跳过 |
 | `nudge hook` | 用户级状态 `$XDG_STATE_HOME/agenthelm/nudge.json`（缺省 `~/.local/state`）：记录本会话的提醒去重；超过保留期的旧会话记录会被裁掉。永远退出 0，只在有话要说时输出 JSON | 无预览，也不应有：它由客户端事件调用，stdin 是 hook 的 JSON。直接调用：`plugins/agent-pack/hooks/hooks.json`（3 条命令） |
