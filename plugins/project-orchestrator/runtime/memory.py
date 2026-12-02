@@ -8,9 +8,11 @@ import json
 import os
 import re
 import sys
+import time
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
+import private_paths  # noqa: E402
 from i18n_orchestrator import _  # noqa: E402
 
 
@@ -22,6 +24,17 @@ SCALARS = ("schema_version", "id", "type", "status", "description", "created", "
 REQUIRED = ("schema_version", "id", "type", "status", "description", "created", "verified_at")
 SUMMARY_SECTIONS = ("待确认假设", "未解决冲突", "Opinion 演化候选")
 SUMMARY_SECTION_PAIRS = dict(zip(SUMMARY_SECTIONS, ("Assumptions to confirm", "Unresolved conflicts", "Opinion evolution candidates")))
+POINTER_BYTES = 120  # estimated size of the one-line pointer left behind when a section moves out
+CANDIDATE_MIN_BYTES = 1024
+SCAN_DIRS = ("docs", ".agent-doc", "cases")
+SCAN_FILE_BYTES, SCAN_FILES, SCAN_SECONDS = 256 * 1024, 200, 2.0
+RUN_MIN_LINES, RUN_MIN_LINE_BYTES = 3, 20
+LAYERING_DOC = "plugins/agents-init/references/layering.md"
+# Same pattern as agents-init's regions.REGION_RE; tests/test_memory_startup_detail.py keeps the two equal.
+REGION_RE = re.compile(r"<!-- agenthelm:region (?P<id>[a-z0-9][a-z0-9._-]{0,63}) sha=(?P<sha>[0-9a-f]{12}) -->\n(?P<body>.*?)<!-- /agenthelm:region (?P=id) -->\n?", re.DOTALL)
+PROTECTED_HEADINGS = re.compile(r"^(Project Profile|Session 入口|Session entry|职责边界|Responsibilities|隐私约定|Privacy convention|人用入口|Project menu|项目专属入口|Project-specific entry points)", re.IGNORECASE)
+HEADING = re.compile(r"(#{1,6})\s+(.*?)\s*#*\s*$")
+FENCE = re.compile(r"\s{0,3}(`{3,}|~{3,})")
 IDENTITY = re.compile(r"MEM-\d{8}-\d{3}-[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 
@@ -206,6 +219,172 @@ def check_entry(project: Path, entry: dict[str, Any], policy: dict[str, Any]) ->
     return found
 
 
+def startup_size(project: Path, names: list[str], index_bytes: int) -> tuple[list[dict[str, Any]], int]:
+    """The startup layer's size: each listed file (a missing one counts 0) plus the generated memory index."""
+    files = []
+    for name in names:
+        path = confined(project, name)
+        files.append({"path": name, "bytes": path.stat().st_size if path.is_file() else 0, "missing": not path.is_file()})
+    return files, sum(item["bytes"] for item in files) + index_bytes
+
+
+def split_sections(data: bytes) -> list[dict[str, Any]]:
+    """Cut a file into sections at ATX headings of level 1-2 (deeper headings stay in their parent).
+
+    Fenced code and a leading front matter block never start a section. The byte counts of the sections add up to
+    len(data) exactly: lines are measured as raw bytes, so CRLF and invalid UTF-8 do not change the sum.
+    """
+    lines = data.splitlines(keepends=True)
+    sections: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
+    fence: str | None = None
+    front = bool(lines) and lines[0].rstrip(b"\r\n") == b"---"
+    for number, raw in enumerate(lines, 1):
+        text = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+        heading = None
+        if front:
+            if number > 1 and text == "---":
+                front = False
+        elif fence:
+            if (match := FENCE.match(text)) and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence) and not text.strip(match.group(1)[0] + " "):
+                fence = None
+        elif match := FENCE.match(text):
+            fence = match.group(1)
+        elif (found := HEADING.fullmatch(text)):
+            heading = (len(found.group(1)), text.strip())
+        if heading and heading[0] <= 2:
+            current = {"heading": heading[1], "level": heading[0], "line": number, "bytes": 0, "lines": 0, "children": []}
+            sections.append(current)
+        elif heading and current is not None:
+            current["children"].append({"heading": heading[1], "level": heading[0], "line": number, "bytes": 0})
+        if current is None:
+            current = {"heading": "", "level": 0, "line": 1, "bytes": 0, "lines": 0, "children": []}
+            sections.append(current)
+        current["bytes"] += len(raw)
+        current["lines"] += 1
+        if current["children"]:
+            current["children"][-1]["bytes"] += len(raw)
+    if sections and sections[0]["level"] == 0 and len(sections) == 1:
+        sections[0]["untitled"] = True
+    return sections
+
+
+def normalized_lines(text: str) -> list[str]:
+    return [line.strip() for line in text.splitlines() if line.strip()]
+
+
+def longest_shared_run(own: list[str], other: list[str]) -> int:
+    """Longest run of consecutive identical lines (each at least RUN_MIN_LINE_BYTES bytes) shared by the two lists."""
+    positions: dict[str, list[int]] = {}
+    for index, line in enumerate(other):
+        if len(line.encode("utf-8")) >= RUN_MIN_LINE_BYTES:
+            positions.setdefault(line, []).append(index)
+    best = 0
+    for index, line in enumerate(own):
+        for start in positions.get(line, ()):
+            length = 0
+            while index + length < len(own) and start + length < len(other) and own[index + length] == other[start + length] \
+                    and len(own[index + length].encode("utf-8")) >= RUN_MIN_LINE_BYTES:
+                length += 1
+            best = max(best, length)
+    return best
+
+
+def scan_corpus(project: Path, skip: set[str], private: list[str]) -> tuple[list[tuple[str, list[str]]], bool]:
+    """Markdown files that could already hold a section's text: read-only, bounded, never inside a private path."""
+    deadline = time.monotonic() + SCAN_SECONDS
+    corpus: list[tuple[str, list[str]]] = []
+    for directory in SCAN_DIRS:
+        base = project / directory
+        if not base.is_dir() or base.is_symlink():
+            continue
+        for path in sorted(base.rglob("*.md")):
+            relative = path.relative_to(project).as_posix()
+            if relative in skip or path.is_symlink() or not path.is_file() or private_paths.is_private(project, relative, private) \
+                    or any(part.is_symlink() for part in path.parents if base in (part, *part.parents)):
+                continue
+            if len(corpus) >= SCAN_FILES or time.monotonic() > deadline:
+                return corpus, True
+            try:
+                if path.stat().st_size > SCAN_FILE_BYTES:
+                    continue
+                corpus.append((relative, normalized_lines(path.read_text(encoding="utf-8"))))
+            except (OSError, UnicodeDecodeError):
+                continue
+    return corpus, False
+
+
+def startup_detail(project: Path, files: list[dict[str, Any]], index_bytes: int, total: int, limit: int) -> dict[str, Any]:
+    """Where an over-budget startup layer spends its bytes. Read-only; a failure here never hides the problem itself."""
+    try:
+        return build_detail(project, files, index_bytes, total, limit)
+    except (OSError, ValueError, UnicodeError):
+        return {"error": _("无法生成体积分解")}
+
+
+def percent(part: int, whole: int) -> float:
+    return round(part * 100 / whole, 1) if whole else 0.0
+
+
+def build_detail(project: Path, files: list[dict[str, Any]], index_bytes: int, total: int, limit: int) -> dict[str, Any]:
+    private = private_paths.declared(project)
+    listed = [{"path": item["path"], "bytes": item["bytes"], "percent": percent(item["bytes"], total), **({"missing": True} if item["missing"] else {})}
+              for item in files]
+    listed.append({"path": "", "kind": "index", "bytes": index_bytes, "percent": percent(index_bytes, total), "splittable": False})
+    listed.sort(key=lambda item: -item["bytes"])
+    startup = {item["path"] for item in files}
+    corpus: list[tuple[str, list[str]]] | None = None
+    truncated = False
+    sections: list[dict[str, Any]] = []
+    candidates: list[dict[str, Any]] = []
+    for item in files:
+        if item["missing"]:
+            continue
+        data = confined(project, item["path"]).read_bytes()
+        text = data.decode("utf-8", errors="replace")
+        spans = [(text.count("\n", 0, match.start()) + 1, text.count("\n", 0, match.end()) + 1) for match in REGION_RE.finditer(text)]
+        raw_lines = data.splitlines(keepends=True)
+        for number, section in enumerate(split_sections(data)):
+            if section["heading"] and private_paths.mentions(section["heading"], private):
+                continue
+            row = {"file": item["path"], "heading": section["heading"], "level": section["level"], "line": section["line"],
+                   "bytes": section["bytes"], "percent": percent(section["bytes"], total)}
+            if section.get("untitled"):
+                row["untitled"] = True
+            elif not section["heading"]:
+                row["preamble"] = True
+            sections.append(row)
+            if section["bytes"] * 2 > len(data) and section["children"]:
+                sections.extend({"file": item["path"], "heading": child["heading"], "level": child["level"], "line": child["line"],
+                                 "bytes": child["bytes"], "percent": percent(child["bytes"], total)}
+                                for child in section["children"] if not private_paths.mentions(child["heading"], private))
+            if not (item["path"].endswith(".md") and section["heading"] and section["bytes"] >= CANDIDATE_MIN_BYTES):
+                continue
+            if PROTECTED_HEADINGS.match(section["heading"].lstrip("#").strip()) or any(a <= section["line"] <= b for a, b in spans):
+                continue
+            own_text = b"".join(raw_lines[section["line"]:section["line"] - 1 + section["lines"]]).decode("utf-8", errors="replace")
+            if private_paths.mentions(own_text, private):
+                continue
+            if corpus is None:
+                corpus, truncated = scan_corpus(project, startup, private)
+            own = normalized_lines(own_text)
+            best = max(((longest_shared_run(own, lines), name) for name, lines in corpus), default=(0, ""))
+            if best[0] >= RUN_MIN_LINES:
+                candidates.append({"file": item["path"], "heading": section["heading"], "line": section["line"], "bytes": section["bytes"],
+                                   "rule": "duplicated-elsewhere", "evidence": _("{0} 含相同的 {1} 行连续文本").format(best[1], best[0]),
+                                   "reclaim_bytes": max(0, section["bytes"] - POINTER_BYTES), "source": best[1]})
+    sections.sort(key=lambda row: -row["bytes"])
+    candidates.sort(key=lambda row: -row["reclaim_bytes"])
+    over = total - limit
+    detail: dict[str, Any] = {"total_bytes": total, "max_bytes": limit, "over_bytes": over, "over_percent": percent(over, limit),
+                              "files": listed, "sections": sections[:5], "candidates": candidates[:5],
+                              "reclaim_covers_over": bool(candidates) and sum(row["reclaim_bytes"] for row in candidates[:5]) >= over,
+                              "layering_doc": LAYERING_DOC}
+    if truncated:
+        detail["scan_truncated"] = True
+    return detail
+
+
 def check_budgets(project: Path, lines: list[str], policy: dict[str, Any]) -> list[dict[str, str]]:
     found: list[dict[str, str]] = []
     index = policy.get("index", {})
@@ -216,9 +395,11 @@ def check_budgets(project: Path, lines: list[str], policy: dict[str, Any]) -> li
         found.append({"code": "index-too-large", "entry": "", "message": _("索引 {0} 字节，超过 {1} 字节").format(size, index['max_bytes'])})
     bundle = policy.get("startup_bundle", {})
     if bundle.get("max_bytes") and bundle.get("files"):
-        total = sum(confined(project, item).stat().st_size for item in bundle["files"] if confined(project, item).is_file()) + size
+        files, total = startup_size(project, bundle["files"], size)
         if total > int(bundle["max_bytes"]):
-            found.append({"code": "startup-too-large", "entry": "", "message": _("启动层合计 {0} 字节，超过 {1} 字节").format(total, bundle['max_bytes'])})
+            problem = {"code": "startup-too-large", "entry": "", "message": _("启动层合计 {0} 字节，超过 {1} 字节").format(total, bundle['max_bytes'])}
+            problem["detail"] = startup_detail(project, files, size, total, int(bundle["max_bytes"]))
+            found.append(problem)
     summary = policy.get("chat_summary", {})
     path = confined(project, summary.get("path", ".agent-doc/chat-summary.md"))
     if path.is_file():
@@ -257,6 +438,48 @@ def command_check(project: Path, root: Path, policy: dict[str, Any], today: date
             continue
     return {"ok": not problems, "entries": len(entries), "active": len(active), "index_lines": len(lines),
             "index_bytes": len("\n".join(lines).encode("utf-8")), "due": due, "problems": problems}
+
+
+def render_detail(detail: dict[str, Any]) -> list[str]:
+    """Human-readable breakdown of a startup-too-large problem (the JSON detail rendered as text)."""
+    if "error" in detail:
+        return ["  " + detail["error"]]
+    lines = [_("  超出 {0} 字节（{1}%）；启动层合计 {2}，预算 {3}").format(f"{detail['over_bytes']:,}", detail["over_percent"],
+                                                                 f"{detail['total_bytes']:,}", f"{detail['max_bytes']:,}"),
+             "  " + _("文件体积")]
+    for item in detail["files"]:
+        name = _("（记忆索引，生成）") if item.get("kind") == "index" else item["path"] + (_("（不存在）") if item.get("missing") else "")
+        lines.append(f"    {name}  {item['bytes']:,}  {item['percent']}%")
+    if detail["sections"]:
+        lines.append("  " + _("最大章节"))
+        for row in detail["sections"]:
+            name = row["heading"] or (_("（无标题）") if row.get("untitled") else _("（文件开头）"))
+            lines.append("    " + _("{0} 第 {1} 行  {2}  {3}  {4}%").format(row["file"], row["line"], name, f"{row['bytes']:,}", row["percent"]))
+    if detail["candidates"]:
+        covers = _("，足以压回预算") if detail["reclaim_covers_over"] else _("，仍不足以压回预算")
+        lines.append("  " + _("可迁出候选（按可回收体积排序，已迁完可回收 {0}{1}）").format(
+            f"{sum(row['reclaim_bytes'] for row in detail['candidates']):,}", covers))
+        for number, row in enumerate(detail["candidates"], 1):
+            lines.append("    " + _("{0}. {1}「{2}」：{3}").format(number, row["file"], row["heading"], row["evidence"]))
+            lines.append("       " + _("建议：迁到该文档，原处保留一行指针（约 {0} 字节）").format(POINTER_BYTES))
+    if detail.get("scan_truncated"):
+        lines.append("  " + _("候选扫描已按上限截断，结果可能不全"))
+    lines.append("  " + _("分层约定：{0}").format(detail["layering_doc"]))
+    lines.append("  " + _("本命令不会修改任何文件。"))
+    return lines
+
+
+def render_check(result: dict[str, Any]) -> str:
+    head = _("记忆检查通过（记忆条目：{0}，有效：{1}）").format(result["entries"], result["active"]) if result["ok"] \
+        else _("记忆检查发现问题（问题数：{0}，记忆条目：{1}）").format(len(result["problems"]), result["entries"])
+    lines = [head]
+    for problem in result["problems"]:
+        lines.append("- " + (_("{0}：{1}").format(problem["entry"], problem["message"]) if problem["entry"] else problem["message"]))
+        if problem.get("detail"):
+            lines.extend(render_detail(problem["detail"]))
+    if result["due"]:
+        lines.append(_("到期待核实：{0}").format(_("、").join(str(item) for item in result["due"])))
+    return "\n".join(lines) + "\n"
 
 
 def command_create(args: argparse.Namespace, project: Path, root: Path, policy: dict[str, Any], today: date) -> dict[str, Any]:
@@ -327,7 +550,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--root", help=_("记忆目录，默认取 Project Profile 的 memory.root，再默认 memory"))
     parser.add_argument("--policy", help=_("项目自己的参数文件；未提供时不做体积与间隔检查"))
     parser.add_argument("--today", help=_("用于测试与回放的日期，YYYY-MM-DD"))
-    parser.add_argument("--output", choices=("json", "markdown"), default="markdown")
+    parser.add_argument("--output", choices=("json", "markdown", "text"), default="markdown",
+                        help=_("index 的输出格式；check 只有 text 输出文字，其余为 JSON"))
     parser.add_argument("--apply", action="store_true", help=_("create、verify、retire 默认只预览"))
     parser.add_argument("--id")
     parser.add_argument("--type")
@@ -358,7 +582,7 @@ def run(args: argparse.Namespace) -> tuple[int, str]:
         return 0, json.dumps({"ok": True, "entries": value, "problems": problems}, ensure_ascii=False, indent=2) + "\n"
     if args.action == "check":
         result = command_check(project, root, policy, today)
-        return (0 if result["ok"] else 1), json.dumps(result, ensure_ascii=False, indent=2) + "\n"
+        return (0 if result["ok"] else 1), render_check(result) if args.output == "text" else json.dumps(result, ensure_ascii=False, indent=2) + "\n"
     if args.action == "create":
         result = command_create(args, project, root, policy, today)
     else:

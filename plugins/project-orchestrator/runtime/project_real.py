@@ -470,9 +470,15 @@ class RealProvider(project_extensions.ExtensionsMixin):
         problems = report.get("problems") or report.get("issues") or []
         if problems:
             first = problems[0]
+            detail = first.get("detail") if first.get("code") == "startup-too-large" and isinstance(first.get("detail"), dict) else None
+            reason, step = str(first.get("message") or first.get("detail") or first)[:160], _("在 Agent 会话中运行记忆检查并处理")
+            if detail and detail.get("sections"):
+                top = detail["sections"][0]
+                reason = _("启动层超出预算 {0} 字节（{1}%），最大的章节是 {2}「{3}」{4} 字节").format(
+                    detail["over_bytes"], detail["over_percent"], top["file"], top["heading"] or _("（文件开头）"), top["bytes"])
+                step = _("运行 memory.py check --output text 查看每个文件与候选")
             findings.append({"id": "memory", "level": "suggest", "area": _("记忆"), "title": _("记忆条目有 {0} 个问题").format(len(problems)),
-                             "reason": str(first.get("message") or first.get("detail") or first)[:160],
-                             "impact": _("只影响 AI Agent 召回记忆"), "next": [{"label": _("在 Agent 会话中运行记忆检查并处理"), "action": ""}]})
+                             "reason": reason, "impact": _("只影响 AI Agent 召回记忆"), "next": [{"label": step, "action": ""}]})
         else:
             ok.append(_("记忆条目"))
 
