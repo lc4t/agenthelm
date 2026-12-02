@@ -4,15 +4,27 @@
     "zh": "Claude 的 settings 把 agenthelm 市场固定在旧 tag 时，check 不再建议仍指向旧 tag 的命令，改为给出改 ref、重新 marketplace add、再 update 的文字步骤（next_command 为 null）。",
     "en": "When Claude's settings pin the agenthelm marketplace to an older tag, check no longer suggests a command that still targets the old tag; it gives text steps (edit the ref, marketplace add, then update) and next_command is null."
   },
-  "changes": [{
-    "scope": "agent-pack",
-    "level": "patch",
-    "actions": [],
-    "user_action_required": [],
-    "touches": [],
-    "default_for_existing": "on",
-    "template_changes": [],
-    "contracts": []
-  }],
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    },
+    {
+      "scope": "suite",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
   "suite": null
 }
