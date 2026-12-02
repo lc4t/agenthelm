@@ -111,6 +111,71 @@ def git_state(project: Path, directory: str) -> dict:
     return result
 
 
+def git_path_state(project: Path, rel: str) -> dict:
+    """项目内某个路径（文件或目录）本身是否被 git 忽略、是否已有文件被跟踪。
+
+    不在 git 仓库、没有 git、命令失败或超时时 ignored 为 None（调用方按“未知”处理，不报问题）。
+    目录用其下的探测路径判断（与 git_state 一致），文件直接判断路径本身。只读，不写任何文件。"""
+    result: dict[str, Any] = {"path": rel, "ignored": None, "tracked": []}
+    target = project / rel
+    probe = f"{rel}/.agenthelm-probe" if target.is_dir() else rel
+    try:
+        checked = subprocess.run(["git", "-C", str(project), "check-ignore", "-q", "--", probe],
+                                 capture_output=True, check=False, timeout=GIT_TIMEOUT)
+        if checked.returncode not in (0, 1):
+            return result
+        listed = subprocess.run(["git", "-C", str(project), "ls-files", "-z", "--", rel],
+                                capture_output=True, check=False, timeout=GIT_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        return result
+    if listed.returncode != 0:
+        return result
+    result["tracked"] = [item for item in listed.stdout.decode("utf-8", errors="replace").split("\0") if item]
+    result["ignored"] = checked.returncode == 0
+    return result
+
+
+def symlink_escape(project: Path, rel: str) -> tuple[str, str] | None:
+    """项目内相对路径的某一级（从项目根之下逐级检查，不含项目根及其祖先）是符号链接且目标在项目外时，
+    返回（该级的项目相对路径，解析后的目标）；否则 None。项目根自身或祖先是符号链接（如 macOS 的 /var）不算。"""
+    try:
+        base = project.resolve()
+    except OSError:
+        return None
+    current = project
+    parts: list[str] = []
+    for part in Path(rel).parts:
+        current = current / part
+        parts.append(part)
+        if not current.is_symlink():
+            continue
+        try:
+            target = current.resolve()
+        except (OSError, RuntimeError):
+            return "/".join(parts), ""
+        if target != base and base not in target.parents:
+            return "/".join(parts), str(target)
+    return None
+
+
+SQLITE_SUFFIXES = (".db", ".sqlite", ".sqlite3", ".db3")
+SQLITE_MAGIC = b"SQLite format 3\x00"
+
+
+def is_sqlite(project: Path, rel: str, *, read_content: bool = True) -> bool:
+    """按扩展名，或（read_content 为真且是普通文件）按文件头判断是否 SQLite 数据库。"""
+    if rel.lower().endswith(SQLITE_SUFFIXES):
+        return True
+    path = project / rel
+    if not read_content or path.is_symlink() or not path.is_file():
+        return False
+    try:
+        with path.open("rb") as handle:
+            return handle.read(len(SQLITE_MAGIC)) == SQLITE_MAGIC
+    except OSError:
+        return False
+
+
 def ignore_text(project: Path) -> str:
     """The .gitignore text in the project's file language (Profile ``language``; zh when missing)."""
     try:

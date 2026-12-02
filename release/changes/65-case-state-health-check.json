@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "health 新增 Case 状态位置检查：项目在 Profile 声明 work.case.state.authority 后，权威路径在项目外、被 Git 忽略且未跟踪、经符号链接指向项目外、是 SQLite 等二进制数据库，或与索引路径重叠时给出提示（只读，不修改任何文件，被 Git 忽略的提示可用 fix --skip 记录决定）；未声明该字段的项目 health 输出不变。",
+    "en": "health gains a Case state location check: once a project declares work.case.state.authority in its Profile, it flags an authority that is outside the project, ignored by Git and untracked, reached through a symlink out of the project, a binary database such as SQLite, or overlapping the index path (read-only, never modifies files; the Git-ignored notice can be silenced with fix --skip). health output for projects that do not declare the field is unchanged."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "minor",
+      "actions": [],
+      "user_action_required": [],
+      "touches": ["work.case.state"],
+      "default_for_existing": "advisory",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

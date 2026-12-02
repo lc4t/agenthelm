@@ -356,6 +356,7 @@ class RealProvider(project_extensions.ExtensionsMixin):
         self._check_memory(findings, ok)
         self._check_sop(findings, ok)
         self._check_private(findings, ok)
+        self._check_case_state(findings, ok)
         duplicates = self.extensions_health_finding()
         if duplicates:
             findings.append(duplicates)
@@ -516,6 +517,21 @@ class RealProvider(project_extensions.ExtensionsMixin):
             return None, None
         return module, (None if decisions["errors"] else decisions)
 
+    def _decide_finding(self, finding: dict, basis: str, module: Any, decisions: dict | None) -> dict | None:
+        """给发现加 decision；已按当前指纹决定过的返回 None（记入 _private_skipped）。"""
+        if decisions is None:
+            return finding
+        fingerprint = hashlib.sha256(basis.encode("utf-8")).hexdigest()
+        raw = {"id": finding["id"], "fingerprint": fingerprint, "scope": "project"}
+        active, skipped = module.partition([raw], decisions, reprompt=self.reprompt)
+        if skipped:
+            self._private_skipped.append({**finding, "decision": skipped[0]["decision"]})
+            return None
+        if active[0].get("changed_since_decision"):
+            finding["title"] += _("（期望内容已变化）")
+        finding["decision"] = raw
+        return finding
+
     def _check_private(self, findings: list[dict], ok: list[str]) -> None:
         """私有目录：内容默认不进 git；用到它的事项应标为 private。
 
@@ -529,19 +545,7 @@ class RealProvider(project_extensions.ExtensionsMixin):
         module, decisions = self._private_decisions()
 
         def decide(finding: dict, basis: str) -> dict | None:
-            """给发现加 decision；已按当前指纹决定过的返回 None（记入 _private_skipped）。"""
-            if decisions is None:
-                return finding
-            fingerprint = hashlib.sha256(basis.encode("utf-8")).hexdigest()
-            raw = {"id": finding["id"], "fingerprint": fingerprint, "scope": "project"}
-            active, skipped = module.partition([raw], decisions, reprompt=self.reprompt)
-            if skipped:
-                self._private_skipped.append({**finding, "decision": skipped[0]["decision"]})
-                return None
-            if active[0].get("changed_since_decision"):
-                finding["title"] += _("（期望内容已变化）")
-            finding["decision"] = raw
-            return finding
+            return self._decide_finding(finding, basis, module, decisions)
 
         for item in dirs:
             state = private_paths.git_state(self.root, item)
@@ -579,6 +583,92 @@ class RealProvider(project_extensions.ExtensionsMixin):
                              "title": _("{0} 个事项用到了私有目录，但没有标为 private").format(len(loose)), "reason": _("、").join(loose[:3]),
                              "impact": _("按约定，用到私有目录的事项应标为 private"),
                              "next": [{"label": _("运行 case.py update <事项> --sensitivity private"), "action": ""}]})
+
+    def _check_case_state(self, findings: list[dict], ok: list[str]) -> None:
+        """Case 状态权威的位置（case-workspaces.md「状态权威与索引」）：只读，不写任何文件，不执行 rebuild。
+
+        只在 work.mode 为 case-workspace 且 work.case.state.authority 是非空字符串时检查；未声明的项目
+        不产生任何输出（包括 ok 清单）。无 git、git 失败或超时、路径尚不存在时不报 case-state:ignored。"""
+        work = self.profile.get("work") if isinstance(self.profile.get("work"), dict) else {}
+        case = work.get("case") if isinstance(work.get("case"), dict) else {}
+        state = case.get("state") if isinstance(case.get("state"), dict) else {}
+        authority = state.get("authority")
+        if self.work_mode != "case-workspace" or not isinstance(authority, str) or not authority.strip():
+            return
+        authority = authority.strip()
+        area = _("Case 状态")
+        found: list[dict] = []
+        advice = _("把权威改成可同步的文本记录，数据库只作可重建的索引（见 case-workspaces.md「状态权威与索引」）。本检查不会修改任何文件。")
+        notes: list[str] = []
+
+        def add(identifier: str, level: str, title: str, reason: str, impact: str, nxt: str) -> dict:
+            item = {"id": identifier, "level": level, "area": area, "title": title, "reason": reason,
+                    "impact": impact, "next": [{"label": nxt, "action": ""}]}
+            found.append(item)
+            return item
+
+        rel = private_paths.clean(authority)
+        if rel is None:
+            rel = private_paths.relative(self.root, authority)
+            if rel is None:
+                add("case-state:outside", "suggest", _("Case 状态权威在项目之外：{0}").format(authority),
+                    _("Profile 的 work.case.state.authority 不是项目内的相对路径"),
+                    _("项目外的文件不会随项目同步，多台机器各有一份"), advice)
+                findings.extend(found)
+                return
+            notes.append(_("Case 状态权威 {0} 写成了指回项目内的绝对路径，建议改写为相对路径 {1}").format(authority, rel))
+        label = rel
+
+        index = state.get("index")
+        if isinstance(index, str) and index.strip():
+            try:
+                base = self.root.resolve()
+                text = os.path.expanduser(index.strip())
+                other = Path(os.path.normpath(text if os.path.isabs(text) else base / text))
+                mine = Path(os.path.normpath(base / rel))
+                if other == mine or mine in other.parents or other in mine.parents:
+                    add("case-state:index-overlap", "suggest", _("Case 状态索引与权威路径重叠"),
+                        _("index（{0}）与 authority（{1}）相同，或其中一个位于另一个之内").format(index.strip(), label),
+                        _("索引应当可以丢弃并重建，放在权威之内会把派生数据混进权威"), _("把索引放到权威路径之外"))
+            except (OSError, RuntimeError):
+                pass
+
+        escape = private_paths.symlink_escape(self.root, rel)
+        if escape is not None:
+            add("case-state:symlink-outside", "suggest",
+                _("Case 状态权威经符号链接指向项目外：{0} → {1}").format(escape[0], escape[1] or _("（无法解析）")),
+                _("路径的某一级是符号链接，目标不在项目目录内"), _("项目外的文件不会随项目同步，多台机器各有一份"), advice)
+            findings.extend(found)
+            return
+
+        target = self.root / rel
+        if not (target.exists() or target.is_symlink()):
+            placeholder = target.parent / f".{target.name}.icloud"
+            reason = (_("尚未下载到本机（iCloud 占位文件 {0}）").format(placeholder.name) if placeholder.exists()
+                      else _("新项目，或另一台机器尚未同步到本机"))
+            add("case-state:missing", "info", _("Case 状态权威当前不存在：{0}").format(label), reason,
+                _("在它出现之前无法检查位置是否可随项目同步"), _("等同步完成，或确认 work.case.state.authority 的路径"))
+        else:
+            state_git = private_paths.git_path_state(self.root, rel)
+            if state_git["ignored"] is True and not state_git["tracked"]:
+                module, decisions = self._private_decisions()
+                item = add("case-state:ignored", "suggest", _("Case 状态权威被 Git 忽略：{0}").format(label),
+                           _("该路径被 .gitignore 忽略且没有被跟踪，换一台机器克隆或拉取后不会包含它"),
+                           _("如果本项目靠 Git 在多台机器之间同步，Case 状态会按机器割裂：一台上新建的 Case，另一台上 CASE.md 已同步而项目工具报告找不到"),
+                           _("把权威改成可同步的文本记录，数据库只作可重建的索引（见 case-workspaces.md「状态权威与索引」）；如果本项目靠同步盘而不是 Git 同步，可以用 fix --skip 记录决定后不再提示。本检查不会修改任何文件。"))
+                found.remove(item)
+                decided = self._decide_finding(item, f"case-state-ignored\n{label}", module, decisions)
+                if decided is not None:
+                    found.append(decided)
+            declared = private_paths.declared(self.root)
+            if private_paths.is_sqlite(self.root, rel, read_content=not private_paths.is_private(self.root, rel, declared)):
+                add("case-state:binary", "info", _("Case 状态权威是二进制数据库：{0}").format(label),
+                    _("SQLite 等二进制文件无法逐行比较与合并"), _("两台机器同时修改时无法合并，也不适合放进同步盘"),
+                    _("建议改为文本记录，数据库只作可重建的索引"))
+        findings.extend(found)
+        ok.extend(notes)
+        if not found:
+            ok.append(_("Case 状态权威 {0}（位置可随项目同步）").format(label))
 
     def sop(self, argv: list[str]) -> tuple[int, dict, list[str]]:
         return sop_call(argv, self.root)
