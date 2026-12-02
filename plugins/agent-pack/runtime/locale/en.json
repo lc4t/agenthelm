@@ -118,6 +118,7 @@
  "agenthelm relocate：预览（未写入任何文件）": "agenthelm relocate: preview (nothing written)",
  "agenthelm runtime status 可以看到已安装的版本": "agenthelm runtime status lists the installed versions",
  "agenthelm runtime 目前只支持 macOS 与 Linux。": "agenthelm runtime currently supports only macOS and Linux.",
+ "agenthelm 不会修改 settings.json，固定在旧 tag 时没有可直接执行的单条命令，请依次：1) 手动把 {0} 里 extraKnownMarketplaces 中该市场的 ref 改成 {1}；2) 执行 claude plugin marketplace add {2}#{1}；3) 再运行 {3} --apply。": "agenthelm never edits settings.json, and while the marketplace is pinned to an older tag there is no single command to run. Do these in order: 1) edit the ref of this marketplace under extraKnownMarketplaces in {0} to {1}; 2) run: claude plugin marketplace add {2}#{1}; 3) then run: {3} --apply.",
  "agenthelm 不会修改 settings.json：要么改那处声明，要么让 --marketplace-source 与它一致。": "agenthelm never edits settings.json: either change that declaration, or make --marketplace-source match it.",
  "agenthelm 用户级运行时：把四个插件的确定性工具装进用户数据目录，日常只需要 Python 3.11+。": "agenthelm user-level runtime: put the deterministic tools of the four plugins into the user data directory, so everyday use needs only Python 3.11+.",
  "agenthelm（套件版本未知：此运行时不含 index.json）；agent-pack 插件 {0}": "agenthelm (suite version unknown: this runtime ships without index.json); agent-pack plugin {0}",
