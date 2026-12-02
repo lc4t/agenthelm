@@ -1,6 +1,6 @@
 # 清单推荐、影响面与 MCP 目标判定：设计文档（#184）
 
-状态：设计稿，待维护者审阅。基线 `dev` 头提交 `59c8ddc`（6.15.0 已发布），目标周期 6.16.0。本文只描述概念、数据模型、JSON 字段、文案草稿、测试与拆分，不含产品代码，不改任何运行时、版本、变更片段或发布载体。
+状态：步骤 1（影响面与可达性）与步骤 2（MCP 目标判定）已实施于 agent-pack 1.16.0（agenthelm 6.16.0，提交 `9568cdc`、`e86d213`）；步骤 3 至 5 与正文其余部分仍为设计。以下为原状态头：设计稿，待维护者审阅。基线 `dev` 头提交 `59c8ddc`（6.15.0 已发布），目标周期 6.16.0。本文只描述概念、数据模型、JSON 字段、文案草稿、测试与拆分，不含产品代码，不改任何运行时、版本、变更片段或发布载体。
 议题：[#184](https://github.com/lc4t/agenthelm/issues/184)（正文与补充评论）。上游设计：[`skills-mcp-menu.md`](./skills-mcp-menu.md)（CB 组，下称 **CB**，决策 D-CB1…D-CB13）与 [`mcp-skill-multi-project.md`](./mcp-skill-multi-project.md)（#82，下称 **#82**，决策 D1…D15）。客户端声明见 [`client-drivers.md`](./client-drivers.md) 与 [`client-protocols.md`](./client-protocols.md)。契约文件：`plugins/agent-pack/references/inventory-contract.md`、`dedupe-contract.md`、`relocate-contract.md`（各有 `.en.md`）。
 
 ## 0. 结论摘要
