@@ -28,7 +28,6 @@ from i18n_agent_pack import _, N_  # noqa: E402
 
 SCHEMA = 1
 MAX_HOPS = 8   # a symlink chain longer than this is reported as ``link-chain-too-deep``
-VERDICTS = ("unchanged", "lost", "replaced", "gained", "uncertain", "unknown")
 GATES = {"approval": "project-approval-unknown", "trust": "project-trust-unknown"}
 
 REASON_TEXT = {

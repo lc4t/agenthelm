@@ -14,7 +14,7 @@
 
 ## 触发条件
 
-- **会话开始**：总是注入协议与试行候选全文（上限 6000 字符）；`compact` 后只重新注入。待确认候选数 ≥ `pending_threshold`，或最久一条超过 `stale_days`，且距上次提示超过 `reminder_repeat_hours` 时，另给用户一行可见提示。
+- **会话开始**：总是注入协议与试行候选全文（上限 6000 字符）；`compact` 后只重新注入。`confirm` 为 `ask` 时，待确认候选数 ≥ `pending_threshold`，或最久一条超过 `stale_days`，且距上次提示超过 `reminder_repeat_hours` 时，另给用户一行可见提示；`confirm` 为 `digest` 或 `quiet` 时没有阈值：待确认候选 ≥ 1 条，且距上次提示超过 `reminder_repeat_hours`，就给一行汇总（兑现「只在会话开始汇总」），并让模型在用户提起时按协议取回全文。
 - **用户消息**：消息 ≤1500 字符且包含 `keywords` 中任一词（不区分大小写），每个会话最多提醒 `capture_hints_per_session` 次。关键词只是提高命中率的辅助，语义判断仍由 Agent 做；长消息多为粘贴内容，跳过。
 - **回合结束**：`confirm` 为 `ask`，本会话暂存且没展示过的候选存在、`stop_prompt` 允许、未超过 `max_prompts_per_session`、`inbox gate` 放行（同项目 `prompt_cooldown_hours` 小时内最多一次，跨会话；先用 `--peek` 判断，真要发请求时才记账；gate 状态损坏时 hook 静默），且（`on-completion` 时）最后一条回复含 `completion_keywords` 之一。续写回合（`stop_hook_active` 或 Cursor 的 `loop_count`）不再触发。发出请求时把这些候选标记为已展示。
 
@@ -35,12 +35,12 @@
 - `stop_prompt`：`off` / `on-completion` / `always`，或按客户端设置，默认 `{"claude": "on-completion", "codex": "on-completion", "cursor": "off"}`。
 - `keywords`、`completion_keywords`：字符串数组，替换内置列表。
 
-环境变量 `AGENTHELM_NO_NUDGE=1` 临时关闭全部输出；`AGENTHELM_NUDGE_DEBUG=1` 把 hook 内部异常打印到 stderr。`agenthelm nudge status [--project P]` 显示生效配置、当前汇总以及开新会话是否会提示。hook 内部的异常（含 opinion-manager 调用失败）仍然静默、退出码为 0，但会把最近 5 次的摘要（时间、钩子名、异常类型、一行截断消息，不含用户原话）记到用户状态目录的 `agenthelm/hook-errors.json`；`nudge status`（JSON 字段 `last_hook_error`）与 `agenthelm doctor` 会显示最近一次，`nudge status --clear-errors` 清除。
+环境变量 `AGENTHELM_NO_NUDGE=1` 临时关闭全部输出；`AGENTHELM_NUDGE_DEBUG=1` 把 hook 内部异常打印到 stderr。`agenthelm nudge status [--project P]` 显示生效配置、当前汇总、开新会话是否会提示，以及项目有收件箱时的询问节流状态（`inbox gate --peek`：JSON 字段 `ask_gate`，含 `allowed`、`reason`、`last_allowed_at`、`next_allowed_at` 与累计被节流次数 `suppressed`；该调用与 hook 路径的 `--peek` 一样，会在 `.opinion/` 里留下空锁文件 `.ask.lock`）。hook 内部的异常（含 opinion-manager 调用失败）仍然静默、退出码为 0，但会把最近 5 次的摘要（时间、钩子名、异常类型、一行截断消息，不含用户原话）记到用户状态目录的 `agenthelm/hook-errors.json`；`nudge status`（JSON 字段 `last_hook_error`）与 `agenthelm doctor` 会显示最近一次，`nudge status --clear-errors` 清除。
 
 ## 硬限制与已知边界
 
 - **hook 路径有硬限制**：`stop` 每会话最多一次（`max_prompts_per_session`），跨会话还受 `prompt_cooldown_hours` 约束，状态在项目的 `.opinion/ask-state.json`。Cursor 的 `stop_prompt` 默认 `off`。
-- **模型自判路径无法硬限制**：无 hook 的客户端，或模型自己决定何时询问，只能靠协议措辞（`ask` 协议要求先运行 `inbox gate`，`digest` / `quiet` 不含任务完成时询问），不保证。
+- **模型自判路径无法硬限制**：无 hook 的客户端，或模型自己决定何时询问，只能靠协议措辞（`ask` 协议要求只运行 `inbox ask`，被限制时它返回 `silent` 且不给候选清单；`digest` 经 `inbox ask --digest` 取一行汇总；`quiet` 不含任务完成时询问），不保证。
 - **未验证**：Cursor 的 sessionStart 注入、Codex `/hooks` 信任、Claude Stop 的 `additionalContext` 在各版本的表现，均未在真实客户端验证，列入实机验收。
 
 ## 提示语言

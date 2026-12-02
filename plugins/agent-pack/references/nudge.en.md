@@ -14,7 +14,7 @@ All three clients share these properties: the hook always exits 0 and stays sile
 
 ## Triggers
 
-- **Session start**: always injects the protocol and the full text of trial candidates (up to 6000 characters); after `compact` it only re-injects. When the number of pending candidates reaches `pending_threshold`, or the oldest one is older than `stale_days`, and the last reminder is older than `reminder_repeat_hours`, the user also gets one visible line.
+- **Session start**: always injects the protocol and the full text of trial candidates (up to 6000 characters); after `compact` it only re-injects. With `confirm` set to `ask`, when the number of pending candidates reaches `pending_threshold`, or the oldest one is older than `stale_days`, and the last reminder is older than `reminder_repeat_hours`, the user also gets one visible line; with `confirm` set to `digest` or `quiet` there is no threshold: one or more pending candidates and a last reminder older than `reminder_repeat_hours` give a one-line summary (making good on "session-start summary only"), and the model is told to fetch the full text per the protocol when the user brings it up.
 - **User message**: the message is at most 1500 characters and contains any word from `keywords` (case-insensitive), at most `capture_hints_per_session` reminders per session. Keywords only raise the hit rate; the semantic judgement stays with the Agent. Long messages are mostly pasted content and are skipped.
 - **End of turn**: `confirm` is `ask`, candidates from this session exist that have not been shown yet, `stop_prompt` allows it, `max_prompts_per_session` is not exceeded, `inbox gate` allows it (at most one request per project within `prompt_cooldown_hours`, across sessions; checked with `--peek` first and recorded only when a request is really sent; a damaged gate state keeps the hook silent) and (with `on-completion`) the last reply contains one of `completion_keywords`. Continuation turns (`stop_hook_active`, or Cursor's `loop_count`) never trigger it. The candidates are marked as shown when the request is sent.
 
@@ -35,12 +35,12 @@ Locations (later overrides earlier): built-in defaults → the Project Profile's
 - `stop_prompt`: `off` / `on-completion` / `always`, or per client, default `{"claude": "on-completion", "codex": "on-completion", "cursor": "off"}`.
 - `keywords`, `completion_keywords`: arrays of strings that replace the built-in lists.
 
-The environment variable `AGENTHELM_NO_NUDGE=1` temporarily silences all output; `AGENTHELM_NUDGE_DEBUG=1` prints internal hook exceptions to stderr. `agenthelm nudge status [--project P]` shows the effective configuration, the current summary and whether a new session would remind.
+The environment variable `AGENTHELM_NO_NUDGE=1` temporarily silences all output; `AGENTHELM_NUDGE_DEBUG=1` prints internal hook exceptions to stderr. `agenthelm nudge status [--project P]` shows the effective configuration, the current summary, whether a new session would remind and, when the project has an inbox, the ask-throttle state (`inbox gate --peek`: the JSON field `ask_gate` with `allowed`, `reason`, `last_allowed_at`, `next_allowed_at` and the count of throttled asks `suppressed`; like the hook path's `--peek`, the call leaves an empty lock file `.ask.lock` in `.opinion/`).
 
 ## Hard limits and known boundaries
 
 - **The hook path has hard limits**: `stop` fires at most once per session (`max_prompts_per_session`) and is also bound across sessions by `prompt_cooldown_hours`; the state is the project's `.opinion/ask-state.json`. Cursor's `stop_prompt` stays `off` by default.
-- **The model-judged path cannot be hard-limited**: in clients without hooks, or when the model decides by itself when to ask, only the protocol wording applies (the `ask` protocol requires running `inbox gate` first; `digest` / `quiet` contain no ask at task completion) and nothing is guaranteed.
+- **The model-judged path cannot be hard-limited**: in clients without hooks, or when the model decides by itself when to ask, only the protocol wording applies (the `ask` protocol requires running only `inbox ask`, which returns `silent` without a candidate list when throttled; `digest` gets a one-line summary through `inbox ask --digest`; `quiet` contains no ask at task completion) and nothing is guaranteed.
 - **Unverified**: Cursor's sessionStart injection, Codex `/hooks` trust and how Claude Stop's `additionalContext` behaves across versions have not been verified in real clients; they belong in the on-device acceptance checks.
 
 ## Message language

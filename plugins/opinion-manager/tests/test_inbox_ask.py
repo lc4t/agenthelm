@@ -161,6 +161,15 @@ class AskTests(AskBase):
         self.assertEqual(self.run_action("gate", session="s3", cooldown_hours=24, max_per_session=1, peek=False)["recorded"], True)
         self.assertIn("suppressed", self.state(), "gate keeps unknown keys")
 
+    def test_gate_reports_suppressed_only_once_ask_has_written_it(self) -> None:
+        self.stash()
+        options = dict(session="s2", cooldown_hours=24, max_per_session=1, peek=True)
+        self.ask(session="s1")
+        self.assertNotIn("suppressed", self.run_action("gate", **options), "no throttled ask yet")
+        self.ask(session="s2")
+        gate = self.run_action("gate", **options)
+        self.assertEqual((gate["suppressed"]["count"], gate["suppressed"]["reasons"]), (1, {"cooldown": 1}))
+
     def test_two_processes_pass_the_gate_once(self) -> None:
         for number in range(2):
             self.stash(f"候选{number}", session=f"p{number}")

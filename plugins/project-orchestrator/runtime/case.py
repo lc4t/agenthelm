@@ -38,7 +38,6 @@ STATUS_ORDER = {"active": 0, "waiting": 1, "captured": 2, "suspended": 3, "done"
 CLOSED = {"done", "abandoned"}
 FIELD_ORDER = ("schema_version", "id", "title", "status", "sensitivity", "source", "goal", "done_when",
                "current_state", "next_action", "waiting_for", "resume_when", "artifact_mode", "sop")
-LIST_FIELDS = ("aliases", "legacy_ids", "tags", "deliverables", "evidence")
 MAX_CASE_BYTES = 2 * 1024 * 1024
 
 

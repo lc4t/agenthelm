@@ -67,7 +67,6 @@ NONE_WORDS = ("无", "（无）", "(无)", "不需要", "none", "(none)", "n/a",
 LIST_NONE = ("无", "-", "—", "none")
 
 PLACEHOLDERS = ("【待补充】", "[TO FILL IN]")
-EMPTY_REVISIONS = ("暂无。", "None yet.")
 
 # 执行 Case 里 SOP 自己加的小节（Case 的标准小节见 case_structure）。
 CASE_SECTIONS = {
@@ -216,10 +215,6 @@ def prefixes(key: str) -> tuple[str, ...]:
 
 def strip_tools(step_text: str) -> str:
     return _TOOLS_SPLIT.split(step_text)[0]
-
-
-def is_placeholder_free(value: str) -> bool:
-    return not any(marker in value for marker in PLACEHOLDERS)
 
 
 def count_placeholders(value: str) -> int:

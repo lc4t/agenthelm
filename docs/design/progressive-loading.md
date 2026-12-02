@@ -1,6 +1,6 @@
 # 渐进式加载设计（Issue #64）
 
-- 状态：设计草案，待维护者决策（见第 6 节）。本文不改任何运行时代码、版本、片段或发布载体。
+- 状态：部分已实施（原目标周期 6.13.1 已过）。分层文档 `layering.md` / `layering.en.md`（提交 `7ed8cc4`）与 `memory.py check` 的 `startup-too-large` 明细（提交 `8ec005b`，测试 `plugins/project-orchestrator/tests/test_memory_startup_detail.py`）已实施（均已合入 `dev`，尚未随正式 tag 发布）；Skill 瘦身与设计稿点名的 `tests/test_skill_size_budget.py` 未实施。以下为原状态头：设计草案，待维护者决策（见第 6 节）。本文不改任何运行时代码、版本、片段或发布载体。
 - 基线：`v6.13.0`（`dev` 与 `main` 同在 `bb84a08`）；目标周期 6.13.1（全 patch）。
 - 排期口径：本周期（6.13.1，全 patch）只出设计；I2、S1–S3 的实现建议排入下一个 minor；I1（layering 文档，agents-init patch，无模板变化）是否提前进 6.13.1 由维护者决定。
 - 读者：仓库维护者。术语首次出现标注中英对照，文末有术语表。

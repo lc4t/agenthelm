@@ -428,11 +428,6 @@ def _profile_extras(ctx: Context) -> list[dict]:
     return sorted(extras, key=lambda item: item["path"])
 
 
-def _project_fields(ctx: Context) -> list[str]:
-    """Profile fields the scaffold does not know: the project's own, never compared."""
-    return [item["path"] for item in _profile_extras(ctx)]
-
-
 def _extras_summary(extras: list[dict]) -> dict:
     fields = [item for item in extras if item["kind"] == "project-field"]
     return {"total": len(fields),

@@ -37,6 +37,14 @@ MESSAGES: dict[str, dict[str, str]] = {
         "zh": "[Opinion] 有 {count} 条候选观点待确认{age}{trial}。在对话里让 Agent 逐条确认，或自行运行 opinion-manager 的 inbox list。",
         "en": "[Opinion] {count} candidate opinions await confirmation{age}{trial}. Ask the Agent to go through them in the conversation, or run opinion-manager's inbox list yourself.",
     },
+    "reminder_quiet": {
+        "zh": "[Opinion] 有 {count} 条候选等你确认，尚未生效。想处理时说“看候选”。",
+        "en": "[Opinion] Candidates waiting for your confirmation: {count}. They are not in effect yet. Say \"show candidates\" when you want to handle them.",
+    },
+    "reminder_hint_quiet": {
+        "zh": "\n用户已看到提示：「{text}」。不要主动提起；用户说要处理时，按注入的协议运行 inbox ask --user-initiated 取回全文，用编号列表展示；用户说“采纳”后用 adopt --apply --shown。",
+        "en": "\nThe user has seen this notice: \"{text}\". Do not bring it up yourself; when the user wants to handle them, follow the injected protocol: run inbox ask --user-initiated to fetch the full text and show it as a numbered list; once the user says adopt, use adopt --apply --shown.",
+    },
     "reminder_age": {"zh": "（最久 {days} 天未处理）", "en": " (the oldest untouched for {days} days)"},
     "reminder_trial": {"zh": "，另有 {trial} 条在项目内试行", "en": ", and {trial} more are on trial in this project"},
     "reminder_hint": {
@@ -116,6 +124,11 @@ MESSAGES: dict[str, dict[str, str]] = {
     "status_current": {
         "zh": "当前：待确认 {pending} 条，试行 {trial} 条，最久 {days} 天", "en": "Now: {pending} pending, {trial} on trial, the oldest {days} days old"},
     "status_quiet": {"zh": "按当前阈值，开新会话不会提示。", "en": "With the current thresholds, a new session shows no reminder."},
+    "status_quiet_modes": {"zh": "没有待确认项，开新会话不会提示。", "en": "Nothing is waiting, so a new session shows no reminder."},
+    "status_gate": {"zh": "询问节流（inbox gate）：{state}；上次放行 {last}；累计被节流 {suppressed} 次",
+                    "en": "Ask throttle (inbox gate): {state}; last allowed {last}; asks throttled so far: {suppressed}"},
+    "status_gate_ok": {"zh": "现在可以询问", "en": "an ask is allowed now"},
+    "status_gate_wait": {"zh": "冷却中，最早 {next} 可再问", "en": "cooling down, the next ask is possible from {next}"},
     "status_exposure": {"zh": "收件箱的可见范围：{message}", "en": "Who can see the inbox: {message}"},
     "status_hook_error": {
         "zh": "最近一次钩子错误（共记录 {count} 条，钩子已静默跳过，不影响会话）：{line}\n运行 agenthelm nudge status --clear-errors 清除。",

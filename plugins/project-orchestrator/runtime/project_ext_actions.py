@@ -30,7 +30,6 @@ REF_RE = re.compile(r"^(skill|mcp):([^@\s]+)@([a-z0-9-]+):([a-z]+)(#[a-z0-9-]+)?
 SCOPE_KEY = {"skill": "skill_scope", "mcp": "mcp_scope"}
 NO_WRITE_GROUP = N_("此类重复（跨客户端或证据不足）本版没有写入动作")
 EXT_HINT = N_("更新 agent-pack 或运行时（需要 agenthelm relocate / dedupe）后再试")
-DISPOSITIONS = ("retire-others", "keep-all", "ignore", "unignore")
 
 
 # ---------------------------------------------------------------- 子进程与清洗

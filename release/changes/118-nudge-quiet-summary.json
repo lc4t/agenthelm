@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "confirm 为 quiet 或 digest 时，会话开始在待确认候选 ≥ 1 条就给一行可见汇总（仍按 reminder_repeat_hours 限频），不再受 5 条或 7 天的阈值限制；nudge status 显示询问节流（inbox gate）的状态与累计被节流次数。",
+    "en": "With confirm set to quiet or digest, session start now shows a one-line visible summary as soon as one candidate is pending (still limited by reminder_repeat_hours) instead of waiting for the 5-candidate or 7-day threshold; nudge status shows the ask-throttle (inbox gate) state and how many asks were throttled."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    },
+    {
+      "scope": "opinion-manager",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

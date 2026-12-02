@@ -1,5 +1,7 @@
 # 发布加固设计：promote 自动化、latest.json 迁移窗口、发布工具拆分
 
+状态：部分已实施。`promote.yml`（只做检查的干跑，不推送；提交 `149b0df`，agenthelm 6.15.0）与 `latest.json` 迁移窗口（提交 `05fa6e5` 与 `c6edd48`，6.15.0 读取、6.16.0 生成，`scripts/release_workflow.py` 的 `window_migrations`）已存在；真正快进 `main` 的 promote 与发布工具拆分未实施，正文论证未按实现修订。以下为原文：
+
 关联 [#28](https://github.com/lc4t/agenthelm/issues/28)（第八节“加固项”与 2026-11-10 的前 3 次发布复盘评论）。基线 `v6.13.0`（`dev` 与 `main` 同在 `bb84a08`），核对日期 2026-11-11。**本文只设计，不实施；不改任何脚本、工作流或发布载体。**
 
 ## 0. 结论

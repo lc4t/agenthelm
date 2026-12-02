@@ -120,10 +120,6 @@ def diff3(base: list, mine: list, theirs: list):
     return out
 
 
-def _flatten(items) -> list[str]:
-    return [line for item in items for line in (item if isinstance(item, list) else [item])]
-
-
 def merge_lines(base: list[str], mine: list[str], theirs: list[str]) -> Merged:
     result = Merged()
     for kind, *payload in diff3(base, mine, theirs):

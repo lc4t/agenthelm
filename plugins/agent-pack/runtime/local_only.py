@@ -736,13 +736,6 @@ def explain(mine: Mapping[str, str], theirs: Mapping[str, str]) -> list[str]:
 
 # ---------------------------------------------------------------- fix
 
-def _same_device(a: Path, b: Path) -> bool:
-    try:
-        return a.stat().st_dev == b.stat().st_dev
-    except OSError:
-        return False
-
-
 def _tree_stats(path: Path) -> tuple[int, int]:
     files = size = 0
     for current, _dirs, names in os.walk(path):
@@ -785,10 +778,6 @@ def _validate_relative(root: Path, relative: str) -> Path:
         if current.is_symlink():
             raise LocalOnlyError(_("{0} 的上级 {1} 是符号链接，拒绝处理").format(relative, part))
     return root / relative
-
-
-def _document_digest(path: Path) -> str | None:
-    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() and not path.is_symlink() else None
 
 
 def plan_fix(root: Path, *, home: str | Path, environ: Mapping[str, str] | None = None, user_config: Path | None = None,
