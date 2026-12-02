@@ -11,6 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_inbox import InboxBase, RUNTIME  # noqa: E402
+from inbox_budgets import LONG_PROJECT, LONG_RUNTIME, PROTOCOL_BYTES, SESSION, SKILL_MD_BYTES  # noqa: E402
 
 import inbox  # noqa: E402
 import inbox_text  # noqa: E402
@@ -194,15 +195,15 @@ class RenderTests(InboxBase):
 
 class ProtocolSizeTests(unittest.TestCase):
     def test_protocol_stays_within_the_injection_budget(self) -> None:
-        text = inbox_text.protocol("zh", runtime=Path("/" + "r" * 119 + "/opinion_manager.py"), project="/" + "p" * 79, lang="zh",
-                               session="session-0123456789abcdef")
-        self.assertLessEqual(len(text.encode("utf-8")), 3000)
-        self.assertIn("--trigger", text)
-        self.assertIn("--purpose", text)
+        for language in inbox_text.LANGUAGES:  # every mode and the options are covered in test_inbox_confirm_modes
+            text = inbox_text.protocol(language, runtime=LONG_RUNTIME, project=LONG_PROJECT, lang=language, session=SESSION)
+            self.assertLessEqual(len(text.encode("utf-8")), PROTOCOL_BYTES[language], language)
+            self.assertIn("--trigger", text)
+            self.assertIn("--purpose", text)
 
     def test_skill_md_did_not_grow_beyond_budget(self) -> None:
         skill = RUNTIME.parent / "skills" / "opinion-manager" / "SKILL.md"
-        self.assertLessEqual(len(skill.read_bytes()), 12554 + 400)
+        self.assertLessEqual(len(skill.read_bytes()), SKILL_MD_BYTES)
 
 
 if __name__ == "__main__":
