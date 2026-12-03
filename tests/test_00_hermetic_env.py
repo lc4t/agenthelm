@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -42,6 +43,36 @@ print(json.dumps({
     "tags": sh("git", "-C", sys.argv[2], "tag", "-l").splitlines(),
 }))
 """
+
+
+PATH_PROBE = r"""
+import json, shutil, sys
+sys.path.insert(0, sys.argv[1])
+import hermetic_env
+print(json.dumps({"clients": {name: shutil.which(name) for name in hermetic_env.CLIENT_COMMANDS},
+                  "tools": {name: bool(shutil.which(name)) for name in ("python3", "git", "sh")}}))
+"""
+# The test that failed on a machine with ``gemini`` installed (it expects the clients of a bare machine), and the
+# stub-client fixtures that must keep working: each runs in a child whose PATH starts with fake client commands.
+CLIENT_SENSITIVE = ("test_the_dangling_claude_link_is_reported_before_anything_is_written", "test_agy_client", "test_gemini_client")
+
+
+def drivers_executables() -> set[str]:
+    found: set[str] = set()
+    for path in sorted((ROOT / "plugins" / "agent-pack" / "runtime" / "drivers").glob("*.json")):
+        found.update(json.loads(path.read_text(encoding="utf-8")).get("detect", {}).get("executables", []))
+    return found
+
+
+def fake_clients(base: Path) -> Path:
+    """A directory of commands named like every client; each prints one line and succeeds whatever it is given."""
+    directory = base / "fake-clients"
+    directory.mkdir()
+    for name in sorted(hermetic_env.CLIENT_COMMANDS):
+        script = directory / name
+        script.write_text("#!/bin/sh\necho fake-client\nexit 0\n", encoding="utf-8")
+        script.chmod(0o755)
+    return directory
 
 
 def dirty_environment(base: Path) -> tuple[dict, Path]:
@@ -87,6 +118,60 @@ class HermeticEnvironmentTests(unittest.TestCase):
         self.assertEqual(seen["git_branch"], "master")
         self.assertEqual(seen["git_sign"], "false")
         self.assertFalse(Path(seen["home"]).exists() and Path(seen["home"]).parent.exists(), "the temporary home is removed at exit")
+
+    def test_client_commands_cover_every_driver(self) -> None:
+        self.assertLessEqual(drivers_executables(), set(hermetic_env.CLIENT_COMMANDS),
+                             "a driver detects a command that the isolation does not hide; add it to hermetic_env.CLIENT_COMMANDS")
+
+    def test_this_process_cannot_find_a_client_command(self) -> None:
+        for name in hermetic_env.CLIENT_COMMANDS:
+            self.assertIsNone(shutil.which(name), name)
+            self.assertNotIn(f"AGENTHELM_{name.upper().replace('-', '_')}", os.environ)
+        for name in ("python3", "sh"):
+            self.assertIsNotNone(shutil.which(name), name)
+
+    def test_without_clients_keeps_the_other_tools_of_the_same_directory(self) -> None:
+        mixed, plain = self.base / "mixed", self.base / "plain"
+        mixed.mkdir()
+        plain.mkdir()
+        for name in ("gemini", "claude", "tool", "other-tool"):
+            (mixed / name).write_text("#!/bin/sh\necho " + name + "\n", encoding="utf-8")
+            (mixed / name).chmod(0o755)
+        (mixed / "linked-tool").symlink_to(mixed / "tool")
+        (plain / "codex-fan").write_text("#!/bin/sh\n", encoding="utf-8")
+        original = os.pathsep.join([str(mixed), str(plain), str(self.base / "missing")])
+        cleaned = hermetic_env.without_clients(original, self.base / "shadow")
+        entries = cleaned.split(os.pathsep)
+        self.assertEqual(entries[1:], [str(plain), str(self.base / "missing")], "directories without a client are untouched")
+        self.assertNotEqual(entries[0], str(mixed))
+        for name in ("gemini", "claude"):
+            self.assertIsNone(shutil.which(name, path=cleaned))
+            self.assertIsNotNone(shutil.which(name, path=original))
+        for name in ("tool", "other-tool", "linked-tool"):
+            self.assertEqual(subprocess.run([name], env={"PATH": cleaned}, capture_output=True, text=True).stdout.strip(),
+                             "tool" if name == "linked-tool" else name)
+        self.assertEqual(hermetic_env.without_clients("", self.base / "shadow"), "")
+
+    def test_clients_on_the_parent_path_do_not_reach_the_process(self) -> None:
+        env = dict(self.env)
+        env.update(PATH=os.pathsep.join([str(fake_clients(self.base)), env["PATH"]]), AGENTHELM_GEMINI="/nonexistent/gemini")
+        run = subprocess.run([sys.executable, "-c", PATH_PROBE, str(HERE)], env=env, capture_output=True, text=True, check=True)
+        seen = json.loads(run.stdout)
+        self.assertEqual(seen["clients"], dict.fromkeys(hermetic_env.CLIENT_COMMANDS))
+        self.assertEqual(seen["tools"], {"python3": True, "git": True, "sh": True})
+
+    def test_a_client_sensitive_agent_pack_test_passes_with_every_client_on_the_parent_path(self) -> None:
+        """Reproduction of the Mac acceptance failure: the suite, started from a PATH whose first directory holds every
+        client command, still expects the clients of a bare machine."""
+        env = dict(self.env)
+        env.update(PATH=os.pathsep.join([str(fake_clients(self.base)), env["PATH"]]))
+        command = [sys.executable, "-m", "unittest", "discover", "-s", "plugins/agent-pack/tests"]
+        for keyword in CLIENT_SENSITIVE:
+            with self.subTest(keyword=keyword):
+                run = subprocess.run([*command, "-k", keyword], cwd=ROOT, env=env, capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, run.stderr[-3000:])
+                self.assertNotIn("NO TESTS RAN", run.stderr)
+                self.assertNotIn("skipped", run.stderr)
 
     def test_repository_tags_stay_readable(self) -> None:
         """AGENTHELM_REQUIRE_TAGS=1 reads the checkout's tags; replacing the global git configuration must not hide them."""
