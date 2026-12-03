@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "check 的英文说明里，settings 固定市场 ref 时多句拼接处补上空格（此前出现 “follows that ref.agenthelm”）；中文输出不变。",
+    "en": "In English check output, sentences of the pinned-marketplace advice are separated by a space (it previously read \"follows that ref.agenthelm\"); Chinese output is unchanged."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

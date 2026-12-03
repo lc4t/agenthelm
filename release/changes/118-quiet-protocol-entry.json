@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "opinion-manager 的 quiet 确认协议改为让用户主动查看候选时运行 inbox ask --user-initiated 取回全文，与会话开始提示一致，不再指向 inbox present。",
+    "en": "The opinion-manager quiet confirmation protocol now tells the agent to run inbox ask --user-initiated to fetch the full text when the user asks to see candidates, matching the session-start hint instead of pointing at inbox present."
+  },
+  "changes": [
+    {
+      "scope": "opinion-manager",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

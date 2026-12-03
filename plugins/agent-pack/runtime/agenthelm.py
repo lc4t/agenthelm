@@ -939,8 +939,13 @@ def diagnose_client(client: str, latest: dict, findings: list[dict], others: lis
             "market_pin": pin}
     diag.update(_advice(diag, client))
     if pin and pin["at_target"]:
-        diag["summary"] += _("settings 把 agenthelm 市场固定在目标版本 {0}，无需改动。").format(pin["ref"])
+        diag["summary"] = _join_sentences(diag["summary"], _("settings 把 agenthelm 市场固定在目标版本 {0}，无需改动。").format(pin["ref"]))
     return diag
+
+
+def _join_sentences(head: str, tail: str) -> str:
+    """Append a sentence; English sentences end in an ASCII stop and need a space, Chinese ones end in ``。`` and need none."""
+    return head + (" " if head.endswith((".", "!", "?")) else "") + tail
 
 
 def _advice(diag: dict, client: str) -> dict:
@@ -958,7 +963,7 @@ def _advice(diag: dict, client: str) -> dict:
     elif state == "partial":
         summary = _("{0} 只装了一部分，缺 {1}。").format(name, missing)
         if "agents-init" in diag["installed"]:
-            summary += _("agents-init 依赖其余插件，缺失时它无法完整工作。")
+            summary = _join_sentences(summary, _("agents-init 依赖其余插件，缺失时它无法完整工作。"))
         command = install
         if client_registry.supports(client, "reinstall_rewrites_all"):  # its install rewrites every plugin it installs
             text = driver_text(client, "recovery", RECOVERY_HINTS)
@@ -981,7 +986,7 @@ def _advice(diag: dict, client: str) -> dict:
         command = update  # the preview names the untouched installs
         changes = any(item["status"] == "behind" for item in diag["installs"] if item["kind"] == "marketplace")
         if missing:
-            summary += _("还缺 {0}，可用 install 补装（不会改动已有的安装）。").format(missing)
+            summary = _join_sentences(summary, _("还缺 {0}，可用 install 补装（不会改动已有的安装）。").format(missing))
     elif state == "legacy":
         summary = _("{0} 只有旧方式安装（复制 + 软链），不会自动更新。").format(name)
         command, changes, recovery = f"{CLI} migrate --install", True, _(RECOVERY_HINTS["legacy"])
@@ -1000,7 +1005,7 @@ def _advice(diag: dict, client: str) -> dict:
             summary = _("{0} 的 settings 把 agenthelm 市场固定在 {1}（{2}）：不带它的 marketplace add 会被拒绝，update 也只会跟随这个 ref。").format(
                 name, conflict["ref"], conflict["file"])
             if not (diag.get("market_pin") or {}).get("target"):
-                summary += _("目标版本未知：latest.json 没有 release.tag，无法判断这个 ref 是否已经是目标版本。")
+                summary = _join_sentences(summary, _("目标版本未知：latest.json 没有 release.tag，无法判断这个 ref 是否已经是目标版本。"))
         else:
             summary = _("{0} 的 settings 声明 agenthelm 市场指向 {1}（{2}），与 agenthelm 默认来源不同：用默认来源 marketplace add 会被拒绝。").format(
                 name, conflict["declared"], conflict["file"])
@@ -1009,12 +1014,12 @@ def _advice(diag: dict, client: str) -> dict:
             # A pinned declaration that is older than the target: `install --marketplace-source <new tag>` is refused by
             # Claude Code (it must equal the declaration), so there is no single command to run; say the three steps.
             slug = conflict["declared"].removesuffix(f"#{conflict['ref']}")
-            summary += _("agenthelm 不会修改 settings.json，固定在旧 tag 时没有可直接执行的单条命令，请依次：1) 手动把 {0} 里 extraKnownMarketplaces 中该市场的 ref 改成 {1}；"
+            summary = _join_sentences(summary, _("agenthelm 不会修改 settings.json，固定在旧 tag 时没有可直接执行的单条命令，请依次：1) 手动把 {0} 里 extraKnownMarketplaces 中该市场的 ref 改成 {1}；"
                          "2) 执行 claude plugin marketplace add {2}#{1}；3) 再运行 {3} --apply。").format(
-                conflict["file"], target, slug, update)
+                conflict["file"], target, slug, update))
             command = None
         else:
-            summary += _("agenthelm 不会修改 settings.json：要么改那处声明，要么让 --marketplace-source 与它一致。")
+            summary = _join_sentences(summary, _("agenthelm 不会修改 settings.json：要么改那处声明，要么让 --marketplace-source 与它一致。"))
             command = f'{install} --marketplace-source "{conflict["declared"]}"'
         if base == "legacy":
             changes, recovery = True, _(RECOVERY_HINTS["legacy"])
@@ -2653,9 +2658,9 @@ def marketplace_update_steps(env: Env, report: dict, driver: dict, behind: list[
                  "要让它跟随新版本：把 settings.json 里 agenthelm 市场声明的 ref 改成目标 tag，或去掉 ref 跟随 main（agenthelm 不会替你改 settings.json）。"
                  ).format(pinned, newest)
         if release_tag(latest):
-            note += _("目标 tag：{0}。").format(release_tag(latest))
+            note = _join_sentences(note, _("目标 tag：{0}。").format(release_tag(latest)))
         else:
-            note += _("目标版本未知：latest.json 没有 release.tag，无法判断这个 ref 是否已经是目标版本。")
+            note = _join_sentences(note, _("目标版本未知：latest.json 没有 release.tag，无法判断这个 ref 是否已经是目标版本。"))
     sync = report.get("market_sync") if pinning else None
     block = dict(blocked=sync["reason"], blocker="market-not-synced", next=sync["next"]) if sync else {}
     refresh = step_description(client, "describe_update_source", N_("{0} 刷新 agenthelm 市场"))

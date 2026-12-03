@@ -44,7 +44,12 @@ class ConfirmModeTests(unittest.TestCase):
                 self.assertNotIn("inbox gate", text, (language, mode))
                 self.assertIn("--apply --shown", text)
             self.assertIn("--digest", protocol(language, "digest"))
-            self.assertNotIn("inbox ask", protocol(language, "quiet"))
+            quiet = protocol(language, "quiet")
+            self.assertNotIn("--digest", quiet)
+            self.assertEqual(quiet.count("inbox ask"), 1, "quiet asks only when the user wants to see the candidates")
+            self.assertIn(f"inbox ask --user-initiated --session {SESSION}", quiet)
+            for mode in ("digest", "quiet"):
+                self.assertNotIn("inbox present", protocol(language, mode), "the user-initiated ask records the shown snapshot itself")
 
     def test_options_reach_the_ask_text(self) -> None:
         text = protocol("zh", "ask", cooldown=6, limit=2)
