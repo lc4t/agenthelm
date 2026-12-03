@@ -14,6 +14,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -476,7 +477,8 @@ class RealProvider(project_extensions.ExtensionsMixin):
                 top = detail["sections"][0]
                 reason = _("启动层超出预算 {0} 字节（{1}%），最大的章节是 {2}「{3}」{4} 字节").format(
                     detail["over_bytes"], detail["over_percent"], top["file"], top["heading"] or _("（文件开头）"), top["bytes"])
-                step = _("运行 memory.py check --output text 查看每个文件与候选")
+                step = _("运行 {0} 查看每个文件与候选").format(
+                    shlex.join(["python3", str(script), "check", "--project", str(self.root), "--output", "text"]))
             findings.append({"id": "memory", "level": "suggest", "area": _("记忆"), "title": _("记忆条目有 {0} 个问题").format(len(problems)),
                              "reason": reason, "impact": _("只影响 AI Agent 召回记忆"), "next": [{"label": step, "action": ""}]})
         else:

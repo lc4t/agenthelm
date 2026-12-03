@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "project health 在记忆启动层超限时，下一步给出可直接复制执行的完整 memory.py check 命令（含脚本路径与 --project）。",
+    "en": "When the memory startup layer is over budget, project health now gives the full memory.py check command (script path and --project) as the next step, ready to copy and run."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

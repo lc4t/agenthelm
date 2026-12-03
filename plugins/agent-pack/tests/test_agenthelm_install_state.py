@@ -5,6 +5,7 @@ HOME 是临时目录，客户端命令不存在（PATH 被清空）；不会运�
 from __future__ import annotations
 
 import os
+import re
 
 os.environ["AGENTHELM_LANG"] = "zh"
 
@@ -285,6 +286,21 @@ class MarketConflict(Base):
         self.claude_dir()
         diag = self.state()
         self.assertEqual(diag["next_command"], f'{agenthelm.CLI} install --client claude --marketplace-source "example/agenthelm#v6.15.0"')
+
+    def test_english_summary_separates_its_sentences(self) -> None:
+        # Chinese sentences join without a space; the English stop must be followed by one (#185). File names, paths and
+        # versions contain legitimate dots and are removed before the check.
+        for ref, tag in (("v6.15.0", "v6.16.0"), ("v6.15.0", None), ("v6.16.0", "v6.16.0")):
+            with self.subTest(ref=ref, target=tag), mock.patch.dict(os.environ, {"AGENTHELM_LANG": "en"}):
+                self.settings({"source": "github", "repo": "example/agenthelm", "ref": ref})
+                write(self.latest, {**LATEST, "release": {"tag": tag}} if tag else LATEST)
+                self.claude_dir()
+                summary = self.state()["summary"]
+                self.assertGreater(summary.count(". "), 0, summary)
+                text = re.sub(r"\S*/\S*", "", summary)  # paths (…/.claude/settings.json) and repo#ref
+                text = re.sub(r"\b[\w-]+\.(?:json|tag)\b", "", text)
+                text = re.sub(r"v\d+(?:\.\d+)+\S*", "", text)
+                self.assertIsNone(re.search(r"\.[A-Za-z]", text), summary)
 
     def test_a_pin_at_the_target_is_no_conflict(self) -> None:
         self.settings({"source": "github", "repo": "example/agenthelm", "ref": "v6.16.0"})

@@ -7,6 +7,7 @@ os.environ["AGENTHELM_LANG"] = "zh"  # these tests assert the Chinese messages; 
 
 import json
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -239,7 +240,11 @@ class HealthTests(test_project_real.RealProjectCase):
         code, payload = self.run_json(root, "health")
         finding = next(item for item in payload["data"]["findings"] if item["id"] == "memory")
         self.assertIn("最大的章节是 AGENTS.md「## 最大的章节」", finding["reason"])
-        self.assertIn("memory.py check --output text", finding["next"][0]["label"])
+        label = finding["next"][0]["label"]
+        words = shlex.split(label.removeprefix("运行 ").removesuffix(" 查看每个文件与候选"))
+        self.assertEqual(words[0], "python3")
+        self.assertTrue(Path(words[1]).is_absolute() and Path(words[1]).name == "memory.py" and Path(words[1]).is_file(), label)
+        self.assertEqual(words[2:], ["check", "--project", str(root), "--output", "text"])
         (root / "AGENTS.md").write_text("# T\n", encoding="utf-8")
         code, payload = self.run_json(root, "health")
         self.assertNotIn("memory", {item["id"] for item in payload["data"]["findings"]})
