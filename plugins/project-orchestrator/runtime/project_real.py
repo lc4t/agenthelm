@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 import assets
+import memory as memory_tool
 import case_structure as structure
 import case as case_tool
 import project_extensions
@@ -454,35 +455,69 @@ class RealProvider(project_extensions.ExtensionsMixin):
         else:
             ok.append(_("事项记录（{0} 个）").format(len(data['items'])))
 
+    def _run_memory_check(self) -> tuple[Path, dict | None]:
+        """（memory.py 路径, check 的 JSON 报告）；读不出报告时为 None，health 不因此失败。"""
+        script = Path(__file__).resolve().parent / "memory.py"
+        try:
+            completed = subprocess.run([sys.executable, str(script), "check", "--project", str(self.root),
+                                        "--output", "json"], capture_output=True, text=True, check=False, timeout=60)
+            report = json.loads(completed.stdout)
+        except (ValueError, OSError, subprocess.TimeoutExpired):
+            return script, None
+        return script, report if isinstance(report, dict) else None
+
+    def _startup_reason(self, problem: dict, script: Path) -> tuple[str, str] | None:
+        """startup-too-large 的 detail 转成（原因, 下一步）；没有可用的分解时为 None。"""
+        detail = problem.get("detail") if problem.get("code") == "startup-too-large" and isinstance(problem.get("detail"), dict) else None
+        if not detail or not detail.get("sections"):
+            return None
+        top = detail["sections"][0]
+        reason = _("启动层超出预算 {0} 字节（{1}%），最大的章节是 {2}「{3}」{4} 字节").format(
+            detail["over_bytes"], detail["over_percent"], top["file"], top["heading"] or _("（文件开头）"), top["bytes"])
+        if detail.get("scan_truncated"):
+            reason = _("{0}。{1}").format(reason, memory_tool.scan_truncation_note(detail))
+        step = _("运行 {0} 查看每个文件与候选").format(
+            shlex.join(["python3", str(script), "check", "--project", str(self.root), "--output", "text"]))
+        return reason, step
+
     def _check_memory(self, findings: list[dict], ok: list[str]) -> None:
         memory = self.profile.get("memory")
-        if not isinstance(memory, dict) or memory.get("provider") != "project-orchestrator":
+        if not isinstance(memory, dict):
+            return
+        if memory.get("provider") != "project-orchestrator":
+            # 记忆由项目自己管理时，只检查声明了预算（memory.policy）的启动层体积；索引与条目格式属于 orchestrator 的记忆格式，不检查。
+            if isinstance(memory.get("policy"), str) and memory["policy"]:
+                self._check_memory_startup_size(findings)
             return
         root = self.root / str(memory.get("root") or "memory")
         if not root.is_dir():
             return
-        script = Path(__file__).resolve().parent / "memory.py"
-        completed = subprocess.run([sys.executable, str(script), "check", "--project", str(self.root),
-                                    "--output", "json"], capture_output=True, text=True, check=False, timeout=60)
-        try:
-            report = json.loads(completed.stdout)
-        except ValueError:
+        script, report = self._run_memory_check()
+        if report is None:
             return
         problems = report.get("problems") or report.get("issues") or []
         if problems:
             first = problems[0]
-            detail = first.get("detail") if first.get("code") == "startup-too-large" and isinstance(first.get("detail"), dict) else None
             reason, step = str(first.get("message") or first.get("detail") or first)[:160], _("在 Agent 会话中运行记忆检查并处理")
-            if detail and detail.get("sections"):
-                top = detail["sections"][0]
-                reason = _("启动层超出预算 {0} 字节（{1}%），最大的章节是 {2}「{3}」{4} 字节").format(
-                    detail["over_bytes"], detail["over_percent"], top["file"], top["heading"] or _("（文件开头）"), top["bytes"])
-                step = _("运行 {0} 查看每个文件与候选").format(
-                    shlex.join(["python3", str(script), "check", "--project", str(self.root), "--output", "text"]))
+            if found := self._startup_reason(first, script):
+                reason, step = found
             findings.append({"id": "memory", "level": "suggest", "area": _("记忆"), "title": _("记忆条目有 {0} 个问题").format(len(problems)),
                              "reason": reason, "impact": _("只影响 AI Agent 召回记忆"), "next": [{"label": step, "action": ""}]})
         else:
             ok.append(_("记忆条目"))
+
+    def _check_memory_startup_size(self, findings: list[dict]) -> None:
+        script, report = self._run_memory_check()
+        if report is None:
+            return
+        problem = next((item for item in report.get("problems") or [] if isinstance(item, dict) and item.get("code") == "startup-too-large"), None)
+        if problem is None:
+            return
+        reason, step = str(problem.get("message"))[:160], _("在 Agent 会话中运行记忆检查并处理")
+        if found := self._startup_reason(problem, script):
+            reason, step = found
+        findings.append({"id": "memory", "level": "suggest", "area": _("记忆"), "title": _("记忆启动层超出预算"),
+                         "reason": reason, "impact": _("只影响 AI Agent 召回记忆"), "next": [{"label": step, "action": ""}]})
 
     def _check_sop(self, findings: list[dict], ok: list[str]) -> None:
         try:
