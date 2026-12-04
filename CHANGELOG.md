@@ -1,11 +1,12 @@
 # 更新记录
 
 <!-- release-plan:start -->
-## 2026-12-02 — agenthelm 6.17.0
+## 2026-12-04 — agenthelm 6.17.0
 
 ### agent-pack 1.17.0
 
 - confirm 为 quiet 或 digest 时，会话开始在待确认候选 ≥ 1 条就给一行可见汇总（仍按 reminder_repeat_hours 限频），不再受 5 条或 7 天的阈值限制；nudge status 显示询问节流（inbox gate）的状态与累计被节流次数。
+- check 的英文说明里，settings 固定市场 ref 时多句拼接处补上空格（此前出现 “follows that ref.agenthelm”）；中文输出不变。
 - Antigravity 的插件列表读不到或形状不认识时，install 与 update 预览按「状态未知」处理，不再写「没有需要更新的内容」；只有 [] 才算没有插件。
 - Claude 的 settings 把 agenthelm 市场固定在旧 tag 时，check 不再建议仍指向旧 tag 的命令，改为给出改 ref、重新 marketplace add、再 update 的文字步骤（next_command 为 null）。
 - 内容刷新的提示改为指向真正能完成该操作的入口：有内容锁的项目指向 update --only content，没有内容锁的项目指向 fix update-content（原提示在无锁项目里指向一条不处理它的命令）；语言切换后的提示只指向 fix update-content；fix 与 init_project.py --mode refresh 的帮助注明推荐入口；agenthelm --help 现在列出 nudge。不改变任何命令、参数与退出码。
@@ -27,12 +28,15 @@
 - confirm 为 quiet 或 digest 时，会话开始在待确认候选 ≥ 1 条就给一行可见汇总（仍按 reminder_repeat_hours 限频），不再受 5 条或 7 天的阈值限制；nudge status 显示询问节流（inbox gate）的状态与累计被节流次数。
 - inbox adopt 新增 --apply --shown：工具自己核对展示快照、冲突、阻塞与纯追加，全部满足才一步写入并读回，并返回差异、上一版 Profile 与回退命令；任一不满足则零写入，返回 needs-confirmation、原因与完整预览，仍走 --apply --confirm。协议的采纳说明改为先用 --shown。不带新标志的 adopt 行为不变。
 - opinion 收件箱新增 inbox ask：把询问节流、取候选、记账与展示快照合成一个原子命令，被限制时只返回 silent、不给候选清单；inbox add 的返回带 ask_hint；协议的 ask / digest 改为只调用 inbox ask；gate 对未来时间戳设上限；inbox exposure 并列报告 ask-state.json。旧的 gate、list、present 三步仍可用。
+- opinion-manager 的 quiet 确认协议改为让用户主动查看候选时运行 inbox ask --user-initiated 取回全文，与会话开始提示一致，不再指向 inbox present。
 
 ### project-orchestrator 1.15.0
 
 - 内容刷新的提示改为指向真正能完成该操作的入口：有内容锁的项目指向 update --only content，没有内容锁的项目指向 fix update-content（原提示在无锁项目里指向一条不处理它的命令）；语言切换后的提示只指向 fix update-content；fix 与 init_project.py --mode refresh 的帮助注明推荐入口；agenthelm --help 现在列出 nudge。不改变任何命令、参数与退出码。
 - 清理没有任何引用的内部定义与翻译目录里已无调用的键；不改变任何命令的行为与输出。
 - agent-pack 与 project-orchestrator 的 SKILL.md 删除指向本仓库不存在的 tools/agent-bootstrap 与 tools/agent-pack/ 的引用，改为指向 agent-pack 自身的 MCP 与命令；不改行为，无需任何操作。
+- project health 在记忆启动层超限时，下一步给出可直接复制执行的完整 memory.py check 命令（含脚本路径与 --project）。
+- 记忆由项目自己管理（memory.provider 为 project）且 Profile 声明了 memory.policy 时，project health 也检查启动层体积，超限给出最大章节与可直接执行的下一步；不检查索引与条目格式。候选扫描被体积或时间上限截断时，memory.py check 与 health 说明可迁出候选可能不全及触发的上限（detail 追加 scan_stopped_by）。未声明 policy 的项目与 project-orchestrator 项目的输出不变，限额数值不变，不修改任何文件。
 - 启动层超出预算时，memory.py check 的 startup-too-large 问题附带 detail：每个启动文件的字节数与占比、最大的章节，以及有证据的可迁出候选；新增 check --output text 以文字列出，health 的记忆项指出最大章节与下一步。未超限时输出不变，不修改任何文件。
 - Case 状态权威与索引的契约写入 Case 工作目录文档：项目自有 Case 工具的权威应是能随项目同步的文本记录，数据库只作可重建的索引；Project Profile 增加可选的 work.case.state（authority、index、rebuild、verify）声明，既有项目不受影响。
 - health 新增 Case 状态位置检查：项目在 Profile 声明 work.case.state.authority 后，权威路径在项目外、被 Git 忽略且未跟踪、经符号链接指向项目外、是 SQLite 等二进制数据库，或与索引路径重叠时给出提示（只读，不修改任何文件，被 Git 忽略的提示可用 fix --skip 记录决定）；未声明该字段的项目 health 输出不变。
