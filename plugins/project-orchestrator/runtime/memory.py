@@ -290,10 +290,15 @@ def longest_shared_run(own: list[str], other: list[str]) -> int:
     return best
 
 
-def scan_corpus(project: Path, skip: set[str], private: list[str]) -> tuple[list[tuple[str, list[str]]], bool]:
-    """Markdown files that could already hold a section's text: read-only, bounded, never inside a private path."""
+def scan_corpus(project: Path, skip: set[str], private: list[str]) -> tuple[list[tuple[str, list[str]]], str | None]:
+    """Markdown files that could already hold a section's text: read-only, bounded, never inside a private path.
+
+    The second value says why the corpus may be incomplete: "files" and "time" end the scan at that limit; "file-bytes" means the
+    scan finished but skipped a file larger than SCAN_FILE_BYTES. When the scan was ended early that reason wins; None means complete.
+    """
     deadline = time.monotonic() + SCAN_SECONDS
     corpus: list[tuple[str, list[str]]] = []
+    skipped_large = False
     for directory in SCAN_DIRS:
         base = project / directory
         if not base.is_dir() or base.is_symlink():
@@ -303,15 +308,29 @@ def scan_corpus(project: Path, skip: set[str], private: list[str]) -> tuple[list
             if relative in skip or path.is_symlink() or not path.is_file() or private_paths.is_private(project, relative, private) \
                     or any(part.is_symlink() for part in path.parents if base in (part, *part.parents)):
                 continue
-            if len(corpus) >= SCAN_FILES or time.monotonic() > deadline:
-                return corpus, True
+            if len(corpus) >= SCAN_FILES:
+                return corpus, "files"
+            if time.monotonic() > deadline:
+                return corpus, "time"
             try:
                 if path.stat().st_size > SCAN_FILE_BYTES:
+                    skipped_large = True
                     continue
                 corpus.append((relative, normalized_lines(path.read_text(encoding="utf-8"))))
             except (OSError, UnicodeDecodeError):
                 continue
-    return corpus, False
+    return corpus, "file-bytes" if skipped_large else None
+
+
+def scan_truncation_note(detail: dict[str, Any]) -> str:
+    """One sentence for a detail whose candidate scan was cut short; empty when the scan was complete."""
+    if not detail.get("scan_truncated"):
+        return ""
+    reasons = {"files": _("已达 {0} 个文件的上限").format(SCAN_FILES),
+               "file-bytes": _("有文件超过 {0} KiB 而被跳过").format(SCAN_FILE_BYTES // 1024),
+               "time": _("已达 {0} 秒的时间上限").format(SCAN_SECONDS)}
+    reason = reasons.get(str(detail.get("scan_stopped_by")), "")
+    return _("候选扫描因体积或时间上限被截断，可迁出候选可能不全") + (_("（{0}）").format(reason) if reason else "")
 
 
 def startup_detail(project: Path, files: list[dict[str, Any]], index_bytes: int, total: int, limit: int) -> dict[str, Any]:
@@ -334,7 +353,7 @@ def build_detail(project: Path, files: list[dict[str, Any]], index_bytes: int, t
     listed.sort(key=lambda item: -item["bytes"])
     startup = {item["path"] for item in files}
     corpus: list[tuple[str, list[str]]] | None = None
-    truncated = False
+    stopped_by: str | None = None
     sections: list[dict[str, Any]] = []
     candidates: list[dict[str, Any]] = []
     for item in files:
@@ -366,7 +385,7 @@ def build_detail(project: Path, files: list[dict[str, Any]], index_bytes: int, t
             if private_paths.mentions(own_text, private):
                 continue
             if corpus is None:
-                corpus, truncated = scan_corpus(project, startup, private)
+                corpus, stopped_by = scan_corpus(project, startup, private)
             own = normalized_lines(own_text)
             best = max(((longest_shared_run(own, lines), name) for name, lines in corpus), default=(0, ""))
             if best[0] >= RUN_MIN_LINES:
@@ -380,8 +399,9 @@ def build_detail(project: Path, files: list[dict[str, Any]], index_bytes: int, t
                               "files": listed, "sections": sections[:5], "candidates": candidates[:5],
                               "reclaim_covers_over": bool(candidates) and sum(row["reclaim_bytes"] for row in candidates[:5]) >= over,
                               "layering_doc": LAYERING_DOC}
-    if truncated:
+    if stopped_by:
         detail["scan_truncated"] = True
+        detail["scan_stopped_by"] = stopped_by
     return detail
 
 
@@ -463,7 +483,7 @@ def render_detail(detail: dict[str, Any]) -> list[str]:
             lines.append("    " + _("{0}. {1}「{2}」：{3}").format(number, row["file"], row["heading"], row["evidence"]))
             lines.append("       " + _("建议：迁到该文档，原处保留一行指针（约 {0} 字节）").format(POINTER_BYTES))
     if detail.get("scan_truncated"):
-        lines.append("  " + _("候选扫描已按上限截断，结果可能不全"))
+        lines.append("  " + scan_truncation_note(detail))
     lines.append("  " + _("分层约定：{0}").format(detail["layering_doc"]))
     lines.append("  " + _("本命令不会修改任何文件。"))
     return lines

@@ -5,6 +5,8 @@ import os
 
 os.environ["AGENTHELM_LANG"] = "zh"  # these tests assert the Chinese messages; tests/test_i18n*.py cover English
 
+import contextlib
+import io
 import json
 import re
 import shlex
@@ -204,6 +206,80 @@ class CandidateTests(DetailCase):
         finally:
             memory.SCAN_FILES = original
         self.assertTrue(detail["scan_truncated"])
+        self.assertEqual(detail["scan_stopped_by"], "files")
+
+
+class ScanTruncationTests(DetailCase):
+    """Each limit of the candidate scan, alone: the detail names it and both the text output and the JSON say the scan was cut short."""
+
+    NOTE = "候选扫描因体积或时间上限被截断，可迁出候选可能不全"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.write("AGENTS.md", f"# T\n\n## 子系统 A 细则\n\n{SHARED}\n{'填充' * 300}\n")
+        (self.project / "policy.json").write_text(json.dumps({"startup_bundle": {"max_bytes": 100, "files": ["AGENTS.md"]}}), encoding="utf-8")
+
+    def run_check(self, *extra: str, **limits: float) -> str:
+        saved = {name: getattr(memory, name) for name in limits}
+        for name, value in limits.items():
+            setattr(memory, name, value)
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                code = memory.main(["check", "--project", str(self.project), "--policy", "policy.json", "--today", "2026-03-01", *extra])
+        finally:
+            for name, value in saved.items():
+                setattr(memory, name, value)
+        self.assertEqual(code, 1)
+        return out.getvalue()
+
+    def assert_truncated(self, stopped_by: str, reason: str, **limits: float) -> None:
+        detail = json.loads(self.run_check(**limits))["problems"][0]["detail"]
+        self.assertEqual((detail["scan_truncated"], detail["scan_stopped_by"]), (True, stopped_by))
+        text = self.run_check("--output", "text", **limits)
+        self.assertIn(f"{self.NOTE}（{reason}）", text)
+        self.assertEqual(text.count(self.NOTE), 1)
+
+    def test_too_many_files(self) -> None:
+        for index in range(4):
+            self.write(f"docs/n{index}.md", f"# N\n{index}\n")
+        self.assert_truncated("files", "已达 3 个文件的上限", SCAN_FILES=3)
+
+    def test_a_file_over_the_size_limit(self) -> None:
+        self.write("docs/small.md", "# S\n1\n")
+        self.write("docs/large.md", "# L\n" + "x" * 300 + "\n")
+        self.assert_truncated("file-bytes", "有文件超过 0 KiB 而被跳过", SCAN_FILE_BYTES=200)
+
+    def test_a_file_over_the_default_size_limit_in_a_real_run(self) -> None:
+        self.write("docs/large.md", "# L\n" + ("x" * 99 + "\n") * 2700)
+        self.assertGreater((self.project / "docs/large.md").stat().st_size, 256 * 1024)
+        text = self.check(["AGENTS.md"], 100, "--output", "text", code=1)["text"]
+        self.assertIn(f"{self.NOTE}（有文件超过 256 KiB 而被跳过）", text)
+
+    def test_time_limit(self) -> None:
+        self.write("docs/a.md", "# A\n1\n")
+        self.assert_truncated("time", "已达 -1.0 秒的时间上限", SCAN_SECONDS=-1.0)
+
+    def test_a_complete_scan_says_nothing_about_truncation(self) -> None:
+        self.write("docs/a.md", "# A\n" + SHARED + "\n")
+        detail = json.loads(self.run_check())["problems"][0]["detail"]
+        self.assertNotIn("scan_truncated", detail)
+        self.assertNotIn("scan_stopped_by", detail)
+        self.assertNotIn("候选扫描", self.run_check("--output", "text"))
+
+    def test_a_scan_ended_early_wins_over_a_skipped_large_file(self) -> None:
+        self.write("docs/a.md", "# A\n1\n")
+        self.write("docs/b.md", "# B\n2\n")
+        self.write("docs/c.md", "# C\n" + "x" * 300 + "\n")
+        self.assert_truncated("files", "已达 1 个文件的上限", SCAN_FILES=1, SCAN_FILE_BYTES=200)
+
+    def test_english_text_output(self) -> None:
+        self.write("docs/large.md", "# L\n" + ("x" * 99 + "\n") * 2700)
+        result = subprocess.run([sys.executable, str(SCRIPT), "check", "--project", str(self.project), "--policy", "policy.json",
+                                 "--today", "2026-03-01", "--output", "text"], capture_output=True, text=True, check=False,
+                                env={**os.environ, "AGENTHELM_LANG": "en"})
+        self.assertIn("The candidate scan was cut short by its size or time limits, so the candidates to move out may be incomplete "
+                      "(a file larger than 256 KiB was skipped)", result.stdout)
 
 
 class TextOutputTests(DetailCase):
@@ -248,6 +324,96 @@ class HealthTests(test_project_real.RealProjectCase):
         (root / "AGENTS.md").write_text("# T\n", encoding="utf-8")
         code, payload = self.run_json(root, "health")
         self.assertNotIn("memory", {item["id"] for item in payload["data"]["findings"]})
+
+    def test_orchestrator_output_is_unchanged(self) -> None:
+        root = self.make_project("memorch", "software")
+        self.edit_profile(root, lambda profile: profile.update({"memory": {"provider": "project-orchestrator", "root": "memory", "policy": "policy.json"}}))
+        (root / "memory").mkdir(exist_ok=True)
+        (root / "policy.json").write_text(json.dumps({"startup_bundle": {"max_bytes": 100, "files": ["AGENTS.md"]}}), encoding="utf-8")
+        (root / "AGENTS.md").write_text("# T\n\n## 最大的章节\n" + "字" * 300 + "\n", encoding="utf-8")
+        code, payload = self.run_json(root, "health")
+        finding = next(item for item in payload["data"]["findings"] if item["id"] == "memory")
+        self.assertEqual(finding["title"], "记忆条目有 1 个问题")
+        self.assertRegex(finding["reason"], r"^启动层超出预算 \d+ 字节（[\d.]+%），最大的章节是 AGENTS\.md「## 最大的章节」\d+ 字节$")
+        self.assertEqual(finding["impact"], "只影响 AI Agent 召回记忆")
+
+
+class ProjectProviderHealthTests(test_project_real.RealProjectCase):
+    """memory.provider is "project": only the startup-layer size is checked, and only when a memory.policy is declared (#64)."""
+
+    def prepare(self, name: str, memory: dict, policy: dict | None) -> Path:
+        root = self.make_project(name, "software")
+        self.edit_profile(root, lambda profile: profile.update({"memory": memory}))
+        if policy is not None:
+            (root / "policy.json").write_text(json.dumps(policy), encoding="utf-8")
+        (root / "AGENTS.md").write_text("# T\n\n## 最大的章节\n" + "字" * 300 + "\n", encoding="utf-8")
+        return root
+
+    def memory_findings(self, root: Path) -> list[dict]:
+        code, payload = self.run_json(root, "health")
+        return [item for item in payload["data"]["findings"] if item["id"] == "memory"]
+
+    def test_an_over_budget_startup_layer_is_reported(self) -> None:
+        root = self.prepare("provproj", {"provider": "project", "policy": "policy.json"},
+                            {"startup_bundle": {"max_bytes": 100, "files": ["AGENTS.md"]}})
+        (finding,) = self.memory_findings(root)
+        self.assertEqual(finding["title"], "记忆启动层超出预算")
+        self.assertRegex(finding["reason"], r"^启动层超出预算 \d+ 字节（[\d.]+%），最大的章节是 AGENTS\.md「## 最大的章节」\d+ 字节$")
+        words = shlex.split(finding["next"][0]["label"].removeprefix("运行 ").removesuffix(" 查看每个文件与候选"))
+        self.assertEqual(words[0], "python3")
+        self.assertTrue(Path(words[1]).is_absolute() and Path(words[1]).name == "memory.py" and Path(words[1]).is_file())
+        self.assertEqual(words[2:], ["check", "--project", str(root), "--output", "text"])
+
+    def test_within_budget_there_is_no_memory_item(self) -> None:
+        root = self.prepare("provfit", {"provider": "project", "policy": "policy.json"},
+                            {"startup_bundle": {"max_bytes": 100000, "files": ["AGENTS.md"]}})
+        self.assertEqual(self.memory_findings(root), [])
+
+    def test_without_a_declared_policy_nothing_is_checked(self) -> None:
+        root = self.prepare("provnopolicy", {"provider": "project"}, None)
+        (root / "policy.json").write_text(json.dumps({"startup_bundle": {"max_bytes": 100, "files": ["AGENTS.md"]}}), encoding="utf-8")
+        self.assertEqual(self.memory_findings(root), [])
+        self.edit_profile(root, lambda profile: profile.update({"memory": {"provider": "project", "policy": ""}}))
+        self.assertEqual(self.memory_findings(root), [])
+
+    def test_index_and_entry_format_problems_are_not_reported(self) -> None:
+        root = self.prepare("provformat", {"provider": "project", "root": "memory", "policy": "policy.json"},
+                            {"index": {"max_lines": 1}, "startup_bundle": {"max_bytes": 100000, "files": ["AGENTS.md"]},
+                             "chat_summary": {"path": "summary.md", "required_sections": ["缺失的小节"], "max_bytes": 1}})
+        (root / "memory").mkdir(exist_ok=True)
+        (root / "memory" / "MEM-20260101-001-broken.md").write_text("no front matter\n", encoding="utf-8")
+        (root / "summary.md").write_text("## 别的小节\n内容\n", encoding="utf-8")
+        script = Path(test_project_real.ROOT) / "plugins/project-orchestrator/runtime/memory.py"
+        raw = subprocess.run([sys.executable, str(script), "check", "--project", str(root), "--today", "2026-03-01"],
+                             capture_output=True, text=True, check=False)
+        self.assertTrue({"unreadable", "summary-section-missing", "summary-too-large"} <= {item["code"] for item in json.loads(raw.stdout)["problems"]},
+                        raw.stdout)
+        self.assertEqual(self.memory_findings(root), [])
+        (root / "policy.json").write_text(json.dumps({"index": {"max_lines": 1}, "startup_bundle": {"max_bytes": 100, "files": ["AGENTS.md"]},
+                                                      "chat_summary": {"path": "summary.md", "required_sections": ["缺失的小节"], "max_bytes": 1}}),
+                                          encoding="utf-8")
+        (finding,) = self.memory_findings(root)
+        self.assertEqual(finding["title"], "记忆启动层超出预算")
+        self.assertNotIn("unreadable", json.dumps(finding, ensure_ascii=False))
+        self.assertNotIn("缺失的小节", json.dumps(finding, ensure_ascii=False))
+
+    def test_a_missing_or_broken_policy_file_does_not_fail_health(self) -> None:
+        root = self.prepare("provbroken", {"provider": "project", "policy": "policy.json"}, None)
+        self.assertEqual(self.memory_findings(root), [])
+        (root / "policy.json").write_text("{not json", encoding="utf-8")
+        self.assertEqual(self.memory_findings(root), [])
+
+    def test_a_truncated_candidate_scan_is_stated_in_health(self) -> None:
+        root = self.prepare("provscan", {"provider": "project", "policy": "policy.json"},
+                            {"startup_bundle": {"max_bytes": 100, "files": ["AGENTS.md"]}})
+        (root / "AGENTS.md").write_text(f"# T\n\n## 子系统 A 细则\n\n{SHARED}\n{'填充' * 300}\n", encoding="utf-8")
+        (root / "docs").mkdir(exist_ok=True)
+        (root / "docs" / "large.md").write_text("# L\n" + ("x" * 99 + "\n") * 2700, encoding="utf-8")
+        (finding,) = self.memory_findings(root)
+        self.assertIn("。候选扫描因体积或时间上限被截断，可迁出候选可能不全（有文件超过 256 KiB 而被跳过）", finding["reason"])
+        (root / "docs" / "large.md").unlink()
+        (finding,) = self.memory_findings(root)
+        self.assertNotIn("候选扫描", finding["reason"])
 
 
 if __name__ == "__main__":

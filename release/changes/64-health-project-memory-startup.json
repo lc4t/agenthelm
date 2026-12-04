@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "记忆由项目自己管理（memory.provider 为 project）且 Profile 声明了 memory.policy 时，project health 也检查启动层体积，超限给出最大章节与可直接执行的下一步；不检查索引与条目格式。候选扫描被体积或时间上限截断时，memory.py check 与 health 说明可迁出候选可能不全及触发的上限（detail 追加 scan_stopped_by）。未声明 policy 的项目与 project-orchestrator 项目的输出不变，限额数值不变，不修改任何文件。",
+    "en": "When a project manages its own memory (memory.provider is project) and its Profile declares memory.policy, project health now also checks the startup-layer size and, when it is over budget, names the largest section and a next step that can be run as is; the index and entry format are not checked. When the candidate scan is cut short by a size or time limit, memory.py check and health say that the candidates to move out may be incomplete and which limit was hit (the detail gains scan_stopped_by). Output is unchanged for projects without a declared policy and for project-orchestrator projects, the limits keep their values, and no file is modified."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "advisory",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}
