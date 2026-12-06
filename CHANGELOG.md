@@ -1,7 +1,6 @@
 # 更新记录
 
-<!-- release-plan:start -->
-## 2026-12-04 — agenthelm 6.17.0
+## 2026-12-06 — agenthelm 6.17.0
 
 ### agent-pack 1.17.0
 
@@ -49,7 +48,6 @@
 - 新增译文术语一致性检查：同一中文原文在四份英文目录里的译文出现新的分歧时测试失败（现有分歧登记在 tests/i18n-policy.json）。
 - tag_matrix 新增 --baseline-from-migrations：由 latest.json 与 release/migrations.json 生成全量基线；窗口化文件被当作基线时给出警告，并更新 README 示例。
 - 新增渐进式加载分层约定（常驻层、触发层、查证层与“内容放哪一层”对照，附中英文稿），并用测试限制新建项目 AGENTS.md 的体积与小节行数；不改模板，既有项目无需任何操作。
-<!-- release-plan:end -->
 
 
 ## 2026-11-30 — agenthelm 6.16.0

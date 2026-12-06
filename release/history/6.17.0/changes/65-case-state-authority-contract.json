@@ -20,7 +20,9 @@
       "level": "patch",
       "actions": [],
       "user_action_required": [],
-      "touches": ["work.case.state"],
+      "touches": [
+        "work.case.state"
+      ],
       "default_for_existing": "off",
       "template_changes": [],
       "contracts": []

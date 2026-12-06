@@ -4,15 +4,17 @@
     "zh": "doctor 对 stdio MCP 的启动命令给出本机 PATH 提示（仅提示，不改 ok 与退出码）。",
     "en": "doctor now hints when a stdio MCP command is not on this machine's PATH (advisory; ok and the exit code are unchanged)."
   },
-  "changes": [{
-    "scope": "agent-pack",
-    "level": "patch",
-    "actions": [],
-    "user_action_required": [],
-    "touches": [],
-    "default_for_existing": "advisory",
-    "template_changes": [],
-    "contracts": []
-  }],
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "advisory",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
   "suite": null
 }

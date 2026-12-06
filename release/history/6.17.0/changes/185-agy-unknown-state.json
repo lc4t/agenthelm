@@ -4,15 +4,17 @@
     "zh": "Antigravity 的插件列表读不到或形状不认识时，install 与 update 预览按「状态未知」处理，不再写「没有需要更新的内容」；只有 [] 才算没有插件。",
     "en": "When Antigravity's plugin list cannot be read or has an unrecognised shape, the install and update previews treat the state as unknown instead of saying there is nothing to update; only [] means no plugins."
   },
-  "changes": [{
-    "scope": "agent-pack",
-    "level": "patch",
-    "actions": [],
-    "user_action_required": [],
-    "touches": [],
-    "default_for_existing": "on",
-    "template_changes": [],
-    "contracts": []
-  }],
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
   "suite": null
 }
