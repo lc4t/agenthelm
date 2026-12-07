@@ -410,3 +410,23 @@
 - **major / minor / patch**：按 `VERSIONING.md` 的不兼容、新能力、兼容修复三级。
 - **静态扫描（static scan）**：不运行代码、按语法树统计引用的分析。
 - **预算（budget）**：测试里对 `SKILL.md` 体积与注入文本字节数的上限断言。
+
+## 勘误（6.17.0 实施后）
+
+本节为 6.17.0 发布后追加（基线 `8b85997`，读取日期 2026-12-07），不改上文既有段落；每条先写原结论，再写复核证据与修正。R2 的设计稿见 [`r2-convergence.md`](./r2-convergence.md)。
+
+### 6.17.0 实施时被实测推翻的结论
+
+1. **D 维度、B9、R1-5「`docs/checks.md` 被 3 处引用但不存在」。** 3 处都是外部链接 `https://github.com/ossf/scorecard/blob/main/docs/checks.md`（OpenSSF Scorecard 的 Pinned-Dependencies 检查说明），位于 `mcp-skill-multi-project.md:19,361` 与 `skills-mcp-menu.md:16`，并非本仓库文件；#230 核对后未改。§8 第 8 条因此关闭。
+2. **D2、决策项 D-C2「`archive/` 只剩规则说明，倾向删除」。** `.github/workflows/pages.yml:40` 把 `archive` 拷进站点，目录是站点结构的一部分；处置改为保留。
+3. **C10「SOP 协议在 `SKILL.md:121-131` 与 `references/sop.md:91-120` 重复」。** 两处是同义改写：`SKILL.md` §3.1 是一段式摘要（读索引、判断触发、执行、范围、授权、创建与修改），`sop.md` 的「触发协议」「事件触发协议」「执行协议」「范围与私有目录协议」是带编号步骤与命令参数的完整版本（例如 `preflight` 的三种结果、`仅当` 条件项、检查点），逐字重复的只有零散短语，且 `sop.md:138` 已指回 `SKILL.md` 3.2；没有可以改成指针的逐字段落，#229 核对后未改。
+4. **A2、R1-3「三个内容刷新前门是同一件事，统一提示即可」。** 三者不是同一功能（#234 实测）：无内容锁的项目，`update --only content` 不处理、只有 `fix update-content` 能预览并建立锁；切换项目语言后，`update --only content` 报「没有需要更新的内容」，`fix update-content` 预览整份替换。所以 6.17.0 只让每条提示指向在该情形下可用的入口；要收敛到一个名字需要行为变更，见 `r2-convergence.md` §5。
+5. **B4「`agent_pack_inventory.py:40 EVIDENCE` 无引用，删除」。** 常量确实零引用，但它列出的四个取值是盘点记录 schema 的证据等级（`references/inventory-contract.md:20`：`setting`、`cli` 为后续版本保留），删除会让保留值失去代码内的唯一声明；#232 暂留。
+
+### 本次复核新增的勘误
+
+6. **A5「`agenthelm migrate` 是迁移专用路径」。** `_legacy_roots`（`agenthelm.py:2994-2995`）与 Codex、Claude 驱动的 `sync.package_dir`（`drivers/codex.json:168`、`drivers/claude.json:188`）是同一组目录，`scripts/bootstrap_and_init.py:64-77` 经 `agent_pack_config.py bootstrap` 今天仍写入这里，`INSTALL.md:139` 把 `migrate --install` 写成离线安装的后续步骤。只要离线安装路径存在，`migrate` 就有新用户。
+7. **A8「`1.0.0` 若被锁固定，删除会让这些项目的核验失败」。** `verify_project`（`versioned.py:851-856`）只比较 `OPINION.md` 摘要与锁，不读 catalog；`profile --from-profile` 用 Profile 内嵌的来源全文补齐（`versioned.py:573-580`）；`updates` 跳过 catalog 里找不到的来源。删除只影响显式新选 `@1.0.0`。另一方面，opinion-manager `SKILL.md:16` 与 `references/onboarding.md:13,30` 仍把 `scenario/*@1.0.0` 作为新项目的推荐默认（`catalog/README.md:15` 则写推荐 1.1.0），所以 1.0.0 今天不是「只服务旧数据」。
+8. **A7「夹具 520 KB」。** `tests/fixtures/migrate-v6.13.1/` 为 24 个文件、309,598 字节；520 KB 是 `du -sk` 的磁盘块占用。另有审计未列的调用方：`agenthelm check` 对有锁项目以子进程运行 `migrate` 预览（`agenthelm.py:1268-1302`，`opinion_migrate` 键）。
+9. **A1「`agenthelm doctor` 的非测试引用只有 4 处，且都是提示」。** `project_maintain.py:196` 直接调用 `host.doctor(env, report)` 生成 `project health` 的插件发现，是代码调用方；删除 CLI 子命令时该函数须保留。另，`agenthelm.py:1587` 的提示「运行 agent-pack doctor --client」所指的 `agent-pack` 在本仓库没有对应可执行文件。
+10. **A12「先为 `check` 增加 legacy 提示」。** Profile 缺少 `work.mode` 时 `check` 已报 `profile:work.mode` 发现（`skeleton.json:43`、`scaffold.py:964-973`）；`legacy` 同时是「项目用自己的方式管理事项」的合法模式（`project_real.py:194-197`），且 `init_project.py --mode migrate` 不带 `--work-mode` 时缺省写 `legacy`（`init_project.py:1915`）。需要新增的信号只限 v5 Task 模式。
