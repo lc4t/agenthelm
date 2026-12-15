@@ -22,12 +22,56 @@
       "plugins/agent-pack/references/check-opinion-migrate.en.md"
     ],
     [
+      "plugins/agent-pack/references/control.md",
+      "plugins/agent-pack/references/control.en.md"
+    ],
+    [
+      "plugins/agent-pack/references/check-routes.md",
+      "plugins/agent-pack/references/check-routes.en.md"
+    ],
+    [
+      "plugins/agent-pack/references/project-compatibility.md",
+      "plugins/agent-pack/references/project-compatibility.en.md"
+    ],
+    [
+      "plugins/agent-pack/references/native-interfaces.md",
+      "plugins/agent-pack/references/native-interfaces.en.md"
+    ],
+    [
+      "plugins/agent-pack/references/marketplace-pin.md",
+      "plugins/agent-pack/references/marketplace-pin.en.md"
+    ],
+    [
       "plugins/opinion-manager/references/inbox.md",
       "plugins/opinion-manager/references/inbox.en.md"
     ],
     [
       "plugins/agents-init/references/layering.md",
       "plugins/agents-init/references/layering.en.md"
+    ],
+    [
+      "plugins/project-orchestrator/references/legacy-work.md",
+      "plugins/project-orchestrator/references/legacy-work.en.md"
+    ],
+    [
+      "plugins/project-orchestrator/references/memory.md",
+      "plugins/project-orchestrator/references/memory.en.md"
+    ],
+    [
+      "plugins/project-orchestrator/references/project-extensions.md",
+      "plugins/project-orchestrator/references/project-extensions.en.md"
+    ],
+    [
+      "plugins/project-orchestrator/references/asset-graph.md",
+      "plugins/project-orchestrator/references/asset-graph.en.md"
+    ],
+    [
+      "plugins/project-orchestrator/references/project-dashboard.md",
+      "plugins/project-orchestrator/references/project-dashboard.en.md"
+    ],
+    [
+      "plugins/project-orchestrator/references/wf-compatibility.md",
+      "plugins/project-orchestrator/references/wf-compatibility.en.md"
     ],
     [
       "docs/i18n-policy.md",

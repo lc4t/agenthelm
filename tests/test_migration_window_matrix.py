@@ -9,7 +9,7 @@ synthetic floors: the middle of the history and "everything is outside the windo
 A second probe runs the real ``check`` command of each tag against the full file, the windowed file next to a
 ``release/migrations.json`` and the windowed file alone: no crash, no ``None`` in the text, the same exit code, and an
 incompatibility mark is never lost (clients before 6.15.0 may only lose the text of entries outside the window;
-6.15.0 and later fetch the full text when it is next to ``latest.json`` and say so when it is not).
+6.15.0 and later need the full file only for upgrades from below that plugin's floor).
 
 Tags missing from the clone skip the test; ``AGENTHELM_REQUIRE_TAGS=1`` (CI) makes that a failure.
 """
@@ -64,17 +64,32 @@ import contextlib, io, json, os, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 import agenthelm
-full = json.load(open(sys.argv[2]))["migrations"]
-variants = dict(zip(("full", "with_full", "alone"), sys.argv[3:6]))
+variants = dict(zip(("full", "with_full", "alone"), sys.argv[2:5]))
+full = json.loads(Path(variants["full"]).read_bytes())["migrations"]
+windowed = json.loads(Path(variants["alone"]).read_bytes())
+
+def numeric(version):
+    return tuple(map(int, version.split(".")))
+
+def needs_history(plugin, version):
+    # VERSIONING.md: only upgrades from strictly below this plugin's floor need earlier steps.
+    target = windowed["plugins"].get(plugin, {}).get("version")
+    floor = windowed["migrations_window"]["floor"].get(plugin)
+    if target is None or floor is None:
+        return False
+    return numeric(version) < min(numeric(target), numeric(floor))
+
 os.environ["PATH"] = tempfile.mkdtemp()
 os.environ["AGENTHELM_LANG"] = "zh"
 for name, value in (("known_cli_locations", lambda *a, **k: []), ("github_release", lambda *a, **k: {})):
     if hasattr(agenthelm, name):
         setattr(agenthelm, name, value)
 MARK = "含不兼容变更"
+GAP = "窗口外的迁移说明暂不可用"
 newer = hasattr(agenthelm, "migrations_window")
 cases = sorted({(e["plugin"], e["from"]) for e in full})
 mismatches, checked, marked = [], 0, 0
+alone = {}
 for plugin, version in cases:
     texts = {}
     for label, latest in variants.items():
@@ -88,11 +103,14 @@ for plugin, version in cases:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             code = agenthelm.main(["check", "--no-project", "--home", str(home), "--latest", latest, "--output", "text"])
         texts[label] = (code, out.getvalue().replace(latest, "<latest>"))
+    if "--capture-alone" in sys.argv[5:]:
+        alone.setdefault(plugin, {})[version] = texts["alone"]
     checked += 1
     base_code, base = texts["full"]
     marked += MARK in base
     for label in ("with_full", "alone"):
         code, text = texts[label]
+        gap = newer and label == "alone" and needs_history(plugin, version)
         problems = []
         if code != base_code:
             problems.append(f"exit code {code} != {base_code}")
@@ -100,15 +118,19 @@ for plugin, version in cases:
             problems.append("None or Traceback in the output")
         if MARK in base and MARK not in text:
             problems.append("lost the incompatibility mark")
-        if (MARK in text) != (MARK in base) and not (newer and label == "alone"):
-            problems.append("gained an incompatibility mark an unwindowed reader does not show")
-        if newer and label == "with_full" and text != base:
-            problems.append("did not restore the full text from release/migrations.json")
-        if newer and label == "alone" and MARK in text and base_code == 0 and "窗口" not in text and "CHANGELOG" not in text:
-            problems.append("no note that the notes outside the window are unavailable")
+        if gap:
+            if MARK not in text:
+                problems.append("missing history must be marked as potentially incompatible")
+            if GAP not in text:
+                problems.append("no note that the notes outside the window are unavailable")
+        else:
+            if MARK in text and MARK not in base:
+                problems.append("gained an incompatibility mark an unwindowed reader does not show")
+            if newer and (text != base or GAP in text):
+                problems.append("expected the full text and actions without a gap")
         if problems:
             mismatches.append([plugin, version, label, problems])
-print(json.dumps({"checked": checked, "marked": marked, "mismatches": mismatches}))
+print(json.dumps({"checked": checked, "marked": marked, "mismatches": mismatches, "alone": alone}))
 '''
 
 
@@ -186,27 +208,65 @@ class WindowMatrixTests(unittest.TestCase):
         self.assertTrue(without["breaking"])
         self.assertEqual(sum(1 for step in without["steps"] if step.get("gap")), 1)
 
-    def test_the_real_check_command_of_every_release_agrees_on_the_generated_window(self) -> None:
-        sources = self.base / "e2e"
+    def _check_commands(self, runtime: Path, full: dict, windowed: dict, *, capture_alone=False) -> dict:
+        sources = Path(tempfile.mkdtemp(dir=self.base))
         (sources / "with_full/release").mkdir(parents=True)
         (sources / "alone").mkdir()
         (sources / "full").mkdir()
-        (sources / "full/latest.json").write_text(json.dumps(self.latest, ensure_ascii=False), encoding="utf-8")
-        windowed = json.dumps(self.windowed("generated"), ensure_ascii=False)
-        (sources / "with_full/latest.json").write_text(windowed, encoding="utf-8")
-        (sources / "with_full/release/migrations.json").write_text(json.dumps(self.latest["migrations"], ensure_ascii=False), encoding="utf-8")
-        (sources / "alone/latest.json").write_text(windowed, encoding="utf-8")
-        (self.base / "e2e.py").write_text(E2E, encoding="utf-8")
+        (sources / "full/latest.json").write_text(json.dumps(full, ensure_ascii=False), encoding="utf-8")
+        encoded = json.dumps(windowed, ensure_ascii=False)
+        (sources / "with_full/latest.json").write_text(encoded, encoding="utf-8")
+        (sources / "with_full/release/migrations.json").write_text(json.dumps(full["migrations"], ensure_ascii=False), encoding="utf-8")
+        (sources / "alone/latest.json").write_text(encoded, encoding="utf-8")
+        (sources / "e2e.py").write_text(E2E, encoding="utf-8")
+        command = [sys.executable, "-I", str(sources / "e2e.py"), str(runtime),
+                   *(str(sources / name / "latest.json") for name in ("full", "with_full", "alone"))]
+        if capture_alone:
+            command.append("--capture-alone")
+        done = subprocess.run(command, capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        return json.loads(done.stdout.strip().splitlines()[-1])
+
+    def test_the_real_check_command_of_every_release_agrees_on_the_generated_window(self) -> None:
         for tag in self.available:
             with self.subTest(tag=tag):
-                done = subprocess.run([sys.executable, "-I", str(self.base / "e2e.py"), str(self.base / tag / RUNTIME),
-                                       str(sources / "full/latest.json"), *(str(sources / name / "latest.json") for name in ("full", "with_full", "alone"))],
-                                      capture_output=True, text=True, check=False)
-                self.assertEqual(done.returncode, 0, done.stderr[-2000:])
-                result = json.loads(done.stdout.strip().splitlines()[-1])
+                result = self._check_commands(self.base / tag / RUNTIME, self.latest, self.windowed("generated"))
                 self.assertGreater(result["checked"], 30)
                 self.assertGreater(result["marked"], 8)
                 self.assertEqual(result["mismatches"], [])
+
+    def test_breaking_steps_and_missing_history_are_independent(self) -> None:
+        # Three plugin histories in one file. Use 9 -> 10 to catch lexical comparisons.
+        breaking, ordinary, unbounded = sorted(self.latest["plugins"])[:3]
+        below, floor, inside, target = "1.9.0", "1.10.0", "1.11.0", "1.12.0"
+        entries = []
+        for plugin in (breaking, ordinary, unbounded):
+            for start, end in ((below, floor), (floor, inside), (inside, target)):
+                needs_action = plugin != ordinary and end == target
+                entries.append({"plugin": plugin, "from": start, "to": end, "change_kind": "code",
+                                "breaking": needs_action, "summary": "Review the changed interface",
+                                "actions": ["Confirm the new scope"] if needs_action else []})
+        plugins = {name: {"version": target} for name in (breaking, ordinary, unbounded)}
+        full = {**self.latest, "plugins": plugins, "migrations": entries}
+        migrations, window = workflow.window_migrations(entries, {breaking: floor, ordinary: inside})
+        windowed = {**full, "migrations": migrations, "migrations_window": window}
+        result = self._check_commands(ROOT / RUNTIME, full, windowed, capture_alone=True)
+        self.assertEqual(result["mismatches"], [])
+        cases = ((breaking, below, True, True),
+                 (breaking, floor, True, False),
+                 (breaking, inside, True, False),
+                 (ordinary, below, False, True),
+                 (ordinary, floor, False, True),
+                 (ordinary, inside, False, False),
+                 (unbounded, below, True, False))
+        for plugin, version, action, gap in cases:
+            with self.subTest(plugin=plugin, version=version):
+                code, text = result["alone"][plugin][version]
+                self.assertEqual(code, 0)
+                self.assertEqual("含不兼容变更" in text, action or gap)
+                self.assertEqual("窗口外的迁移说明暂不可用" in text, gap)
+                self.assertEqual("Review the changed interface" in text, action)
+                self.assertEqual("Confirm the new scope" in text, action)
 
     def test_the_generated_window_loses_no_entry_or_breaking_mark_and_keeps_its_text_inside(self) -> None:
         full, built = self.latest["migrations"], self.generated

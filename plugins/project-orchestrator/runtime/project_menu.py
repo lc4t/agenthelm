@@ -4,10 +4,12 @@
 """
 from __future__ import annotations
 
+import argparse
 import json
 import re
 
 import project_cli as cli
+import project_graph
 import project_extensions as ext
 import project_ext_actions as actions
 from project_cli import S, EntryError
@@ -23,7 +25,7 @@ MENU = (
     ("6", N_("记录事项"), N_("新建、追加记录、更新状态"), "record"),
     ("7", N_("项目工具"), N_("项目自行声明的操作"), "tools"),
     ("8", N_("流程（SOP）"), N_("自己定义的步骤序列：查看、检查所需工具、按它执行"), "sop"),
-    ("9", N_("技能与 MCP"), N_("技能、MCP 的清单、重复与体检（只读）"), "extensions"),
+    ("9", N_("技能与 MCP"), N_("静态清单、体检与写入预览"), "extensions"),
 )
 # 第 9 屏的入口；最后一项为 False 表示本版尚未提供，只显示、不进入（不做成假入口）。
 EXTENSION_ENTRIES = (
@@ -34,7 +36,7 @@ EXTENSION_ENTRIES = (
     ("5", N_("移动或复制"), N_("在作用域、客户端之间迁移（先预览）"), True),
     ("6", N_("设置生效范围"), N_("全局 / 仅此项目（先预览）"), True),
 )
-ACTION_RE = re.compile(r"^([ofcvr])\s*(\d+)$")
+ACTION_RE = re.compile(r"^([ofcpvr])\s*(\d+)(?:\s+--depth\s+([1-9]\d*))?$")
 RECORD_ACTIONS = (("1", N_("追加一条记录"), "log"), ("2", N_("更新下一动作"), "next_action"),
                   ("3", N_("改为等待（填写在等谁或等什么）"), "waiting"), ("4", N_("关闭（标为已完成）"), "close"),
                   ("5", N_("恢复（标为进行中）"), "reopen"), ("6", N_("登记资料或交付物"), "deliverable"))
@@ -97,9 +99,11 @@ def confirm(prompt: str = _("输入 yes 执行，回车取消")) -> bool:
 
 def home(provider) -> None:
     print()
-    show(cli.render_overview(provider))
-    capabilities = {item["id"]: item for item in provider.capabilities()}
-    health = provider.overview()["health"]
+    import project_dashboard
+    data = cli.home_snapshot(provider)
+    show(cli.render_overview(provider, data))
+    capabilities = project_dashboard.home_states(provider, data)
+    health = data["health"]
     print()
     for entry in MENU:
         if entry is None:
@@ -107,36 +111,55 @@ def home(provider) -> None:
             continue
         key, title, hint, capability = entry
         title, hint = _(title), _(hint)
-        state = capabilities.get(capability) or {"state": "unavailable", "reason": _("演示项目没有这一项")}
+        state = capabilities.get(capability, {"state": "available"})
         if capability == "health" and any(health.values()):
             hint = " · ".join(_("{0} 项{1}").format(health[k], _(label)) for k, label in cli.LEVELS if health.get(k))
         if state["state"] != "available":
             hint = S.yellow(_("不可用：{0}").format(state['reason']))
         print(f"  {S.bold(S.cyan(key))}  {cli.pad(title, 16)}{S.dim(hint) if state['state'] == 'available' else hint}")
+    if not provider.simulated:
+        print(S.cyan(_("  g  图谱与台账收录范围（可主动重建）")))
     print(S.dim(_("\n  输入序号；也可以直接输入关键词查资料。 ? 帮助 · q 退出")))
 
 
-def find_screen(provider, first: str | None = None) -> None:
+def find_screen(provider, first: str | None = None, *, session: dict | None = None) -> None:
     show(cli.header(provider, _("找资料")))
-    print(S.dim(_("输入关键词，可带日期（2025-12、10月）与 type:pdf、in:片段；回车返回")))
+    print(S.dim(_("输入关键词，可带日期（2026-10-01、1001）与 type:pdf、in:片段；回车返回")))
+    print(S.dim(_("真实项目按文件名或标题中的具体日期检索。演示还匹配修改时间和月份，月份不是实际筛选条件。")))
+    # Bind across Back and re-entry, without treating an initial numeric keyword as an action.
+    if session is None:
+        session = {}
     result = None
     pending = first
     while True:
         line, pending = (pending, None) if pending else (ask(_("查找")), None)
         match = ACTION_RE.match(line) or re.match(r"^()(\d+)$", line)
-        if match and result is not None:
+        if match and (result is not None or match.group(1)):
             key, number = match.group(1) or "o", int(match.group(2))
             try:
-                item = cli._act_target(result, number)
+                if provider.simulated:
+                    item = cli._act_target(result or {"results": []}, number)
+                else:
+                    rows = provider.last(expected=session.get("results"))
+                    if not rows:
+                        raise EntryError(_("上次结果已失效，请重新查找"), "not-found")
+                    session["results"] = rows
+                    result = session
+                    item = cli._act_target(result, number)
+                if match.lastindex == 3 and key != "r":
+                    raise EntryError(_("仅 r 支持 --depth"))
             except EntryError as exc:
                 fail(exc)
                 continue
             if key == "v":
                 show(cli.render_versions(item) if item["versions"] else [S.dim(_("这份资料没有其他版本"))])
             elif key == "r":
-                show(cli.render_refs(provider.refs(item["path"])))
+                show(cli.render_refs(provider.refs(item["path"], depth=int(match.group(3) or 1))))
             else:
-                print(provider.act({"o": "open", "f": "reveal", "c": "copy"}[key], item["path"])["message"])
+                if key == "p" and provider.simulated:
+                    print(item["path"])
+                else:
+                    print(provider.act(cli.NUMBERED[key], item["path"])["message"])
             continue
         terms, ext, container = [], None, None
         for token in line.split():
@@ -158,9 +181,11 @@ def find_screen(provider, first: str | None = None) -> None:
                 return
             pending = line  # 修好了：用同一个词再查一次
             continue
+        if not provider.simulated:
+            session["results"] = result["results"]
         show(cli.render_find(result))
         if result["results"]:
-            print(S.dim(_("o1 打开 · f1 显示所在目录 · c1 复制路径 · v1 看版本 · r1 看引用 · 继续输入词再查 · 回车返回")))
+            print(S.dim(_("o1 打开 · f1 显示所在目录 · c1 复制路径 · p1 打印路径 · v1 看版本 · r1 --depth 2 看引用 · 继续输入词再查 · 回车返回")))
 
 
 def item_screen(provider, item: dict) -> None:
@@ -208,7 +233,8 @@ def progress_screen(provider) -> None:
 
 
 def guide_screen(provider) -> None:
-    show(cli.header(provider, _("项目指南")) + cli.render_guide(provider.guide()))
+    guide = provider.guide()
+    show(cli.header(provider, _("项目指南")) + cli.render_guide(guide))
     ask(_("回车返回"))
 
 
@@ -225,7 +251,10 @@ def health_screen(provider) -> None:
         finding = numbered[int(line) - 1]
         actions = [step["action"] for step in finding["next"] if step["action"]]
         if not actions:
-            print(S.dim(_("这一项不能在菜单里直接处理：")) + finding["next"][0]["label"])
+            if finding["next"]:
+                print(S.dim(_("这一项不能在菜单里直接处理：")) + finding["next"][0]["label"])
+            else:
+                print(S.dim(_("只读诊断，无可执行操作。")))
             continue
         verb, _sep, target = actions[0].partition(":")
         if verb == "fix":
@@ -239,7 +268,17 @@ def health_screen(provider) -> None:
 def fix_screen(provider, preset: list[str] | None = None) -> None:
     show(cli.header(provider, _("修复与更新")))
     print(S.dim(_("流程：检查 → 选择处理项 → 查看影响 → 确认执行 → 验证结果")))
-    available = provider.fix_plan([])["steps"]
+    if not preset and not provider.simulated:
+        print(_("1 只预览重建索引 · check 执行完整检查后选择其他维护项（可能运行项目工具、联网或刷新缓存）"))
+        action = ask(_("选择"))
+        if action == "1":
+            preset = ["rebuild-index"]
+        elif action == "check":
+            provider.health()
+        else:
+            raise EntryError(_("没有这一项。"))
+    explicit_index = preset == ["rebuild-index"] and not provider.simulated
+    available = provider.fix_plan(preset if explicit_index else [])["steps"]
     if not available:
         print(S.green(_("检查完成：没有需要处理的项。")))
         return
@@ -262,7 +301,12 @@ def fix_screen(provider, preset: list[str] | None = None) -> None:
             print(S.yellow(_("没有选中任何项。")))
             return
     choices: dict[str, str] = {}
-    if "add-entry" in ids and not provider.overview().get("launcher"):
+    preview = None
+    if "rebuild-index" in ids and not provider.simulated:
+        preview = project_graph.Preview(provider.project_start, provider.root)
+        choices["_private_mode"] = index_choice(preview.root)
+        print(project_graph.mode_label(choices["_private_mode"]))
+    if "add-entry" in ids and not (provider.overview().get("launcher") if provider.simulated else provider.launcher()):
         name = choose(_("启动器文件名（回车用 menu）"), "")
         if name:
             choices["entry-name"] = name
@@ -301,8 +345,13 @@ def fix_screen(provider, preset: list[str] | None = None) -> None:
     print(S.bold(_("4. 确认执行")))
     if not confirm():
         return
+    if preview and not current_preview(preview):
+        return
     print(S.bold(_("5. 验证结果")))
-    show(cli.render_apply(provider.apply_fix(plan, choices)))
+    result = provider.apply_fix(plan, choices)
+    if cli.fix_failed(result):
+        ATTENTION[0] = True
+    show(cli.render_apply(result))
 
 
 def _decide_content(item: dict, diff: str) -> str:
@@ -406,7 +455,7 @@ def tools_screen(provider) -> None:
         show(cli.render_tools([tool]))
         if confirm():
             try:
-                print(provider.run_tool(tool["id"])["message"])
+                print(provider.run_tool(tool["id"], expected=tool)["message"])
             except EntryError as exc:
                 fail(exc)
     if not tools:
@@ -442,13 +491,13 @@ def sop_new_screen(provider) -> None:
 
 def sop_detail_screen(provider, sop_id: str) -> None:
     show(provider.sop(["show", sop_id])[2])
-    actions = {"c": _("执行前检查"), "q": _("还要谈清的事"), "v": _("校验"), "r": _("按它执行（先预览）"), "a": _("启用草稿（先预览）")}
+    actions = {"c": _("执行前检查"), "i": _("还要谈清的事"), "v": _("校验"), "r": _("按它执行（先预览）"), "a": _("启用草稿（先预览）")}
     while True:
         print(S.dim(" · ".join(f"{key} {label}" for key, label in actions.items()) + _(" · 回车返回")))
         line = ask(_("流程"))
         if line == "c":
             show(provider.sop(["preflight", sop_id])[2])
-        elif line == "q":
+        elif line == "i":
             show(provider.sop(["interview", sop_id])[2])
         elif line == "v":
             show(provider.sop(["validate", sop_id])[2])
@@ -462,26 +511,43 @@ def sop_detail_screen(provider, sop_id: str) -> None:
             print(S.yellow(_("没有这个操作。")))
 
 
-# ---------------------------------------------------------------- 第 9 屏：技能与 MCP（只读）
+# ---------------------------------------------------------------- 第 9 屏：技能与 MCP
 
 def extensions_screen(provider) -> None:
     while True:
         show(cli.header(provider, _("技能与 MCP")))
+        if provider.simulated:
+            print(_("演示仅提供示例清单，不连接本机扩展。"))
+        else:
+            print(_("m 多项目静态清单、授权检查与 Claude 项目开关 · r 刷新"))
         state = provider.extensions_summary()
         if state["state"] != "available":
             show(ext.render_unavailable(state["reason"]))
-            ask(_("回车返回"))
+            if not provider.simulated and ask(_("m 多项目静态清单 · 回车返回")) == "m":
+                import project_inventory
+                sub(project_inventory.screen, provider.host, [provider.root], provider.offline)
             return
         show(ext.render_summary(state["summary"]))
         print()
         for key, title, hint, ready in EXTENSION_ENTRIES:
-            note = "" if ready else "  " + S.yellow(_("本版尚未提供"))
+            ready = ready and not (provider.simulated and key in ("5", "6"))
+            note = "" if ready else "  " + S.yellow(_("演示不支持写入向导"))
             print(f"  {S.bold(S.cyan(key))}  {cli.pad(_(title), 16)}{S.dim(_(hint))}{note}")
         print(S.dim(_("\n  输入序号；或输入条目名直接看详情。 ? 帮助 · 回车返回")))
         line = ask(_("技能与 MCP"))
         screens = {"1": extensions_clients_screen, "2": extensions_projects_screen, "3": extensions_dups_screen,
                    "4": extensions_check_screen, "5": extensions_pick_move, "6": extensions_pick_scope}
-        if line in screens:
+        if provider.simulated and line in ("5", "6"):
+            print(_("演示仅提供示例清单，不连接本机扩展。"))
+        elif line == "r":
+            provider.extensions_refresh()
+        elif line == "m" and not provider.simulated:
+            import project_inventory
+            try:
+                sub(project_inventory.screen, provider.host, [provider.root], provider.offline)
+            finally:
+                provider.extensions_refresh()
+        elif line in screens:
             sub(screens[line], provider)
         elif line in {entry[0] for entry in EXTENSION_ENTRIES}:
             print(S.yellow(_("这一项本版尚未提供；现在只能看，不能改。")))
@@ -494,7 +560,7 @@ def extensions_screen(provider) -> None:
 def extensions_help() -> str:
     return (S.bold(_("怎么用")) + "\n"
             + _("  1–4 进入只读的清单；输入条目名（或 kind:名@客户端:作用域）看详情；回车返回，q 退出。") + "\n"
-            + _("  清单与体检只读，不会改任何文件；5、6 与 m / s / d / p 是带预览的写入向导，确认前零写入。MCP 只显示名字、作用域、指纹前缀与变量名，不显示命令参数或任何值。") + "\n"
+            + _("  清单与体检只读。第 9 屏按 m 进入多项目静态清单。5、6 和条目详情的 m / s / d 先预览，确认前零写入。详情的 p 只看手工步骤。") + "\n"
             + _("  「未知」表示证据不足，不做结论。命令行：extensions list / dups / show / check（--output json）。") + "\n"
             + _("  写入向导先预览，输入 yes 才执行，放宽另需键入条目名；命令行：extensions move / dedupe / scope。"))
 
@@ -585,7 +651,7 @@ def help_text() -> str:
     bold, cyan = S.bold, S.cyan
     return (bold(_("怎么用")) + "\n"
             + _("  首页输入序号进入；直接输入词就是找资料。各页回车返回上一级，q 随时退出。") + "\n"
-            + _("  找资料结果：{0} 打开 · {1} 显示所在目录 · {2} 复制路径 · {3} 看版本 · {4} 看引用").format(
+            + _("  找资料结果：{0} 打开 · {1} 显示所在目录 · {2} 复制路径 · p1 打印路径 · {3} 看版本 · {4} 看引用（可加 --depth 2）").format(
                 cyan("o1"), cyan("f1"), cyan("c1"), cyan("v1"), cyan("r1")) + "\n"
             + _("  写入类操作（修复、记录、工具）都先显示影响，输入 yes 才执行。") + "\n"
             + bold(_("不进菜单也可以")) + "\n"
@@ -597,8 +663,89 @@ SCREENS = {"1": find_screen, "2": progress_screen, "3": guide_screen, "4": healt
            "5": fix_screen, "6": record_screen, "7": tools_screen, "8": sop_screen, "9": extensions_screen}
 
 
+def standalone(screen, *args):
+    ATTENTION[0] = False
+    try:
+        screen(*args)
+    except (Back, Quit):
+        pass
+    return cli.EXIT_ATTENTION if ATTENTION[0] else cli.EXIT_OK
+
+
+def graph_call(root, operation=None, **options):
+    args = argparse.Namespace(project=root, demo=None, demo_fault=None, operation=operation, **options)
+    return project_graph.run(args, cli.check_entry_api)
+
+
+def index_choice(root):
+    show(project_graph.render(graph_call(root))[:2])
+    print(_("明确选择范围时会清除可核实的本项目旧版台账与序号。旧版仍可自行重扫源文件。"))
+    print(_("1 包含私密资料 · 2 排除私密资料 · 回车取消"))
+    choice = ask(_("收录范围"))
+    if choice not in ("1", "2"):
+        raise EntryError(_("没有这一项。"))
+    return "include" if choice == "1" else "exclude"
+
+
+def current_preview(preview):
+    if preview.current():
+        return True
+    ATTENTION[0] = True
+    print(S.yellow(_("项目或策略已变化，请重新预览")))
+    return False
+
+
+def graph_screen(start, expected_root=None):
+    preview = project_graph.Preview(start, expected_root)
+    root = preview.root
+    while current_preview(preview):
+        show(project_graph.render(graph_call(root))[:2])
+        print(_("1 选择并重建 · 2 概览 · 3 搜索 · 4 邻居 · 5 溯源 · 6 路径 · 7 导出 HTML · 8 重新导出并打开"))
+        print(_("查询可能刷新台账。仅本次展开私密元数据请加 +，例如 +3。回车返回。"))
+        line = ask(_("图谱"))
+        if not current_preview(preview):
+            return
+        try:
+            if line == "1":
+                mode = index_choice(root)
+                if confirm(_("保存「{0}」并强制重建？输入 yes 确认").format(project_graph.mode_label(mode))):
+                    if not current_preview(preview):
+                        return
+                    show(project_graph.render(graph_call(root, "build", private_mode=mode, apply=True)))
+                    preview = project_graph.Preview(start, root)
+            elif line in ("7", "8"):
+                data = graph_call(root, "view", open=line == "8", redact_private=True)
+                show(project_graph.render(data))
+                if data["outcome"] != "ok":
+                    ATTENTION[0] = True
+            elif line in ("2", "3", "4", "5", "6", "+2", "+3", "+4", "+5", "+6"):
+                op = {"2": "overview", "3": "search", "4": "neighbors", "5": "lineage", "6": "path"}[line[-1]]
+                options = dict(include_private=line.startswith("+"), refresh=True)
+                if op == "search":
+                    options.update(terms=[ask(_("关键词"))], kind=None, status=None, sensitivity=None, updated_after=None)
+                if op in ("neighbors", "path"):
+                    options.update(direction="both", relations=[])
+                if op == "neighbors":
+                    options.update(seeds=[ask(_("节点 ID"))], depth=1)
+                if op == "lineage":
+                    options.update(node_id=ask(_("节点 ID")))
+                if op == "path":
+                    options.update(src=ask(_("起点 ID")), dst=ask(_("终点 ID")))
+                if not current_preview(preview):
+                    return
+                show(project_graph.render(graph_call(root, op, **options)))
+            else:
+                print(_("没有这一项。"))
+        except Back:
+            continue
+        except EntryError as exc:
+            fail(exc)
+            ATTENTION[0] = True
+
+
 def run(provider) -> int:
     ATTENTION[0] = False
+    search_session = {}
     try:
         import readline  # noqa: F401  line editing and history
     except ImportError:
@@ -611,12 +758,16 @@ def run(provider) -> int:
             except Back:
                 continue
             try:
-                if line in SCREENS:
+                if line in ("graph", "g", "图谱") and not provider.simulated:
+                    graph_screen(provider.project_start, provider.root)
+                elif SCREENS.get(line) is find_screen:
+                    find_screen(provider, session=search_session)
+                elif line in SCREENS:
                     SCREENS[line](provider)
                 elif line in ("?", "help", "帮助"):
                     print(help_text())
                 else:
-                    find_screen(provider, line)
+                    find_screen(provider, line, session=search_session)
             except Back:
                 continue
             except EntryError as exc:
@@ -647,6 +798,9 @@ def dedupe_group_for(provider, group: dict) -> dict | None:
 
 def extensions_entry_actions(provider, entry: dict) -> None:
     """条目详情下面的动作：m 移动或复制 · s 设置生效范围 · d 处理重复 · p 可粘贴片段。"""
+    if provider.simulated:
+        print(S.yellow(_("演示不支持写入向导")))
+        return
     while True:
         keys = [("m", _("移动或复制")), ("s", _("设置生效范围")), ("d", _("处理重复")), ("p", _("可粘贴片段"))]
         print(S.dim(" · ".join(f"{key} {label}" for key, label in keys) + _(" · 回车返回")))
@@ -733,7 +887,7 @@ def extensions_move_wizard(provider, entry: dict) -> None:
     if _unsafe_entry(entry):
         return _read_only(provider, entry, _("这个条目的证据为未知：只给只读信息与手工步骤，不写入。"))
     if entry["kind"] != "skill":
-        return _read_only(provider, entry, _("MCP 条目本版只给手工命令与可粘贴片段，不由本菜单写入。"))
+        return _read_only(provider, entry, _("移动与范围向导对 MCP 只给手工命令与可粘贴片段。Claude 项目开关请从第 9 屏按 m 进入。"))
     targets = [(client, scope) for client in EXT_CLIENTS for scope in EXT_SCOPES if (client, scope) != (entry["client"], entry["scope"])]
     print(S.bold(_("目标（客户端:作用域）")))
     for index, (client, scope) in enumerate(targets, 1):
@@ -762,7 +916,7 @@ def extensions_scope_wizard(provider, entry: dict) -> None:
     if _unsafe_entry(entry):
         return _read_only(provider, entry, _("这个条目的证据为未知：只给只读信息与手工步骤，不写入。"))
     if entry["kind"] != "skill":
-        return _read_only(provider, entry, _("MCP 条目本版只给手工命令与可粘贴片段，不由本菜单写入。"))
+        return _read_only(provider, entry, _("移动与范围向导对 MCP 只给手工命令与可粘贴片段。Claude 项目开关请从第 9 屏按 m 进入。"))
     print(S.bold(_("生效范围")))
     print(f"  {S.bold(S.cyan('1'))}  " + _("仅此项目（收窄）"))
     print(f"  {S.bold(S.cyan('2'))}  " + _("全局（所有项目；放宽，需键入条目名）"))

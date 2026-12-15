@@ -1,6 +1,6 @@
 ---
 name: opinion-manager
-description: Generate, compose, review and maintain behavior rules between the user and the Agent. Use when the user asks to create or update OPINION.md, import existing instructions, apply a template directly, pick some of its items, start from blank, propose rule candidates from authorized memory, maintain a personal Profile, check upgrades and conflicts, or review a deliverable against the current Opinion. Also use during ordinary work when the user states a lasting preference or a correction of your behavior (stash it as a candidate), at task completion to confirm new candidates, and when unconfirmed candidates have piled up. 中文：生成、组合、审查和维护用户与 Agent 之间的行为规则。用户要求创建或更新 OPINION.md、导入既有说明、直接用模板、选择部分条目、从空白开始、基于已授权记忆提出候选规则、维护个人 Profile、检查升级与冲突或按当前 Opinion 审查交付物时使用。工作中用户表达长期偏好或对你行为的纠正时暂存为候选，任务完成时集中请用户确认，候选堆积时协助逐条裁决。
+description: Generate, compose, review and maintain behavior rules between the user and the Agent. Use when the user asks to create or update OPINION.md, import existing instructions, apply a template directly, pick some of its items, start from blank, propose rule candidates from authorized memory, maintain a personal Profile, check upgrades and conflicts, or review a deliverable against the current Opinion. Also use during ordinary work when the user states a lasting preference or a correction of your behavior (stash it as a candidate), or asks to review candidates. 中文：生成、组合、审查和维护用户与 Agent 之间的行为规则。用户要求创建或更新 OPINION.md、导入既有说明、直接用模板、选择部分条目、从空白开始、基于已授权记忆提出候选规则、维护个人 Profile、检查升级与冲突或按当前 Opinion 审查交付物时使用。工作中用户表达长期偏好或对你行为的纠正时暂存为候选，用户要求处理候选时协助裁决。
 ---
 
 # Opinion Manager（Agent 行为规则管理）
@@ -59,11 +59,11 @@ description: Generate, compose, review and maintain behavior rules between the u
 
 - **暂存**：用户在工作中表达长期偏好、对你行为的纠正或规则（“以后都……”“不要再……”“记住……”）时，立即用 `inbox add` 暂存标题、完整规则、适用范围、`--trigger`（何时适用）、`--purpose`（为什么）和用户原话，可选 `--exclude`、`--relation`；缺 trigger / purpose 只警告，按「不完整」展示。不打断当前任务，不需确认。一次性的任务要求、项目事实和命令不是候选。暂存阶段宁可多存，展示与裁决阶段要求条件完整，不得用「所有」等占位词。
 - **匹配**：实施前读取 OPINION.md；用户已同意试行的候选（`inbox list --status trial`，hook 会随协议注入）同样遵循，交付时说明是否适用。
-- **确认**：时机、频率与模式（ask / digest / quiet）以 inbox brief 注入的协议为准，不自行加「任务完成时询问」；无 hook 时运行 `inbox brief` 读取。表态后：试行 / 暂缓 / 丢弃用 `inbox decide … --confirmed`；「采纳」直接 `inbox adopt`，不先 `decide`。
-- **采纳并写入**：`inbox adopt <编号…>`（无 `--apply`，零写入）预览，走与 `profile` / `compose` 相同的流程。`shown_matches` 为真且无 `blocked`、无冲突时可直接 `--apply --confirm <confirmation_sha256>`，否则展示 `content` 与差异、用户确认后再加。`verify` 读回成功才记 `formal`；多条一次预览，全部成功或都不改。细节见 references。
-- **已批准不等于已生效**：`decide --to formal` 只记录状态，输出 `in_opinion: false` 与 `next_step`，`OPINION.md` 未写入，后续会话不会加载；必须继续 `inbox adopt`。
+- **确认**：只按 `inbox brief` 协议的模式与频率执行，无 hook 时先读取。补充需求不触发确认。`ask` 返回 `silent` 就不问，`digest` 只报汇总，`quiet` 不主动提。试行 / 暂缓 / 丢弃用 `inbox decide … --confirmed`。
+- **采纳**：仅对已展示全文且用户明确采纳的同一候选，跳过 decide，执行 `inbox adopt <编号…> --apply --shown`。成功读回后报告差异和回退方式。`needs-confirmation` 未写入，说明原因，处理阻塞后展示完整预览和差异，用户再次确认才用 `--apply --confirm <preview.confirmation_sha256>`。未展示时先展示，不能凭 `shown_matches` 写入。
+- **已批准**：`decide --to formal` 只记状态。尚未写入且用户同意退回时，按 `next_step` 先退回 pending 再预览。
 - **补全与修订**：`inbox check` 只读，列出缺条件/目的的候选与 OPINION.md 行，由你给建议值；候选用 `inbox revise` 补全（已展示或非 pending 须 `--confirmed`）；`relations` 只是机械提示，语义判断由你做，写入 `--relation`。
-- **边界**：未经用户确认不写入 OPINION.md；除 `adopt --apply`（须带预览指纹）外，`inbox` 不写 OPINION.md、Profile 或锁；重复出现不等于确认。试行超期未转正回到待确认。
+- **边界**：未经用户确认不写入 OPINION.md；只有 `adopt --apply` 能写 OPINION.md、Profile 和版本锁。重复出现不等于确认。试行过期退回待确认，须重新展示。
 - **隐私**：收件箱 `.opinion/inbox.json` 保存用户原话，可能含敏感信息，建议项目保持私有。`inbox add` 返回 `notice` 时如实转告用户；是否公开仓库、是否排除 `.opinion/` 由用户决定，不要自行修改 `.gitignore`。
 - **语言**：提示与协议有中文、英文两种，命令带 `--lang zh|en`；向用户转告和确认时使用用户正在使用的语言。候选内容是用户自己的话，不翻译。
 - **未决汇总**：开新会话时 agent-pack 按阈值提示待确认数量与久未处理的天数；用户可在 Project Profile 的 `opinion.nudge` 或 `~/.config/agenthelm/config.json` 的 `nudge` 调整，或用 `AGENTHELM_NO_NUDGE=1` 关闭。

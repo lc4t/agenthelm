@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "中文紧邻的受限记忆和流程编号也会脱敏，保留相近的合法编号。",
+    "en": "Redact restricted memory and SOP IDs adjacent to Chinese text while preserving distinct similar IDs."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

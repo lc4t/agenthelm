@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "先检查运行时清单、声明和摘要路径，再读取或复制。拒绝链接替换并保留当前版本。",
+    "en": "Check paths to runtime manifests, declarations and digested files before reading or copying them. Reject substituted links and keep the current runtime."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

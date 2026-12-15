@@ -11,6 +11,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import release_interfaces as interfaces
 import release_model as model
 
 FRAGMENTS = 'release/changes'
@@ -95,8 +96,25 @@ def current_bom(meta):
             'source_files': source_files(meta)}
 
 
-def fragments(meta):
-    return [(path.name, meta.read_json(path)) for path in sorted((meta.ROOT / FRAGMENTS).glob('*.json'))]
+def _unique_keys(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f'duplicate JSON field {key!r}')
+        obj[key] = value
+    return obj
+
+
+def fragments(meta, directory=None):
+    directory = directory or meta.ROOT / FRAGMENTS
+    if directory.is_symlink():
+        raise ValueError(f'{directory}: linked fragment directory')
+    items = []
+    for path in sorted(directory.glob('*.json')):
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f'{path}: expected a regular fragment')
+        items.append((path.name, json.loads(path.read_bytes(), object_pairs_hook=_unique_keys)))
+    return items
 
 
 def validate_fragments(meta, items, scopes):
@@ -140,9 +158,17 @@ def check_changes(meta, base):
     before = meta.json_at(base, 'latest.json') or {'plugins': {}}
     names = set(current['plugins']) | set(before['plugins'])
     paths = changed_paths(meta, base)
-    fresh = [(name, f) for name, f in fragments(meta) if f'{FRAGMENTS}/{name}' in paths
+    items = fragments(meta)
+    fresh = [(name, f) for name, f in items if f'{FRAGMENTS}/{name}' in paths
              and meta.git('show', f'{base}:{FRAGMENTS}/{name}') is None]
-    problems = validate_fragments(meta, fragments(meta), names)
+    problems = validate_fragments(meta, items, names)
+    if problems:
+        return problems
+    try:
+        official = bom_at(meta, official_base(meta)) if interfaces.OWNER in names else before
+        interfaces.validate(meta, official, current, items, feature=base, fresh=fresh)
+    except ValueError as exc:
+        problems.append(str(exc))
     declarations = [change for _, f in fresh if isinstance(f, dict) for change in f.get('changes', []) if isinstance(change, dict)]
     covered = {c.get('scope') for c in declarations}
     for path in paths:
@@ -208,7 +234,9 @@ def make_plan(meta, base, date, overrides=None):
     problems = validate_fragments(meta, items, set(old['plugins']) | set(current['plugins']))
     if problems:
         raise ValueError('\n'.join(problems))
+    interfaces.validate(meta, old, current, items)
     result = model.plan(old, items, current, date, overrides)
+    interfaces.validate_plan(old, items, result)
     if not items:
         raise ValueError('no pending change fragments')
     problems = [p for entry in result['migrations'] for p in meta.declaration_problems(entry['plugin'], entry)]
@@ -241,7 +269,7 @@ def history_migrations(meta):
 WINDOW_SCHEMA = 1
 WINDOW_VERSIONS = 2  # suite versions whose migrations keep their full text in latest.json (D2-1)
 WINDOW_FULL = 'release/migrations.json'
-WINDOW_SUMMARY_MAX = 80
+WINDOW_SUMMARY_MAX = model.WINDOW_SUMMARY_MAX
 WINDOW_INDEX_KEYS = ('plugin', 'from', 'to', 'change_kind', 'breaking', 'date')
 
 
@@ -304,6 +332,14 @@ def window_floor(meta, versions=WINDOW_VERSIONS):
 def windowed_migrations(meta, entries):
     """``(migrations, migrations_window)`` for latest.json; the window is None while there is no release history."""
     floor = window_floor(meta)
+    # Prior to 6.16 these archived plans shipped the full migration list. Never infer this
+    # format from a missing window on the file being checked.
+    index = meta.ROOT / 'index.json'
+    if floor is not None and index.is_file():
+        suite = meta.read_json(index)['plugin']['version']
+        if (suite in {'6.12.0', '6.13.0', '6.13.1', '6.14.0', '6.15.0'}
+                and interfaces.historical_archive(meta, suite)):
+            return entries, None
     return (entries, None) if floor is None else window_migrations(entries, floor)
 
 
@@ -426,10 +462,21 @@ def check_release(meta, since, tag=None):
                          if current['source_files'].get(name) != release.get('source_files', {}).get(name))
         problems.append('release source changed since preparation: ' + ', '.join(changed[:8]))
     source = meta.ROOT / FRAGMENTS if path.name == 'candidate.json' else path.parent / 'changes'
-    items = [(p.name, meta.read_json(p)) for p in sorted(source.glob('*.json'))]
-    problems += validate_fragments(meta, items, set(current['plugins']) | set(bom_at(meta, since)['plugins']))
+    items = fragments(meta, source)
+    old = bom_at(meta, since)
+    problems += validate_fragments(meta, items, set(current['plugins']) | set(old['plugins']))
+    if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', since):
+        problems.append('release baseline must be an official tag')
+    if path.name != 'candidate.json' and meta.read_json(path.parent / 'migrations.json') != release['migrations']:
+        problems.append('archived migrations differ from the release plan')
     if not problems:
-        expected_plan = model.plan(bom_at(meta, since), items, current, release['date'], release.get('overrides'))
+        expected_plan = model.plan(old, items, current, release['date'], release.get('overrides'))
+        try:
+            if not interfaces.historical_archive(meta, suite):
+                interfaces.validate(meta, old, current, items)
+                interfaces.validate_plan(old, items, expected_plan)
+        except ValueError as exc:
+            problems.append(str(exc))
         if expected_plan != release:
             problems.append('saved release plan differs from its source fragments; regenerate the release')
     for name, plugin in current['plugins'].items():
@@ -482,6 +529,6 @@ def main(meta, argv):
         for problem in problems:
             print(problem, file=sys.stderr)
         return int(bool(problems))
-    except (ValueError, KeyError, TypeError, json.JSONDecodeError, subprocess.CalledProcessError, OSError) as exc:
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError, subprocess.CalledProcessError, OSError) as exc:
         print(str(exc), file=sys.stderr)
         return 1

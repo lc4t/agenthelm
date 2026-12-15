@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "同步和协调按最终回读列出待核实目标，诊断按实际存储核对竞争归属并区分包指纹与内容差异。",
+    "en": "Report outstanding entries from sync and reconcile readback. Check claims in recorded stores and distinguish manifest fingerprints from runtime changes."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

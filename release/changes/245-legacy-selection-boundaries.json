@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "沿用已有替换授权定向更新可核实的本地项目服务，提示全局包仍未绑定。支持分别核实两个旧项目的独立同名条目。",
+    "en": "Honor existing replacement permission for verified local project entries and report the remaining global package review. Allow independent legacy projects to review same-name entries separately."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

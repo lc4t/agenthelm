@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "按实际存储和项目身份判断同名服务冲突，同名目录可显式管理独立的项目级条目。",
+    "en": "Check server conflicts by store and project identity, allowing separate project entries in directories with matching names."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

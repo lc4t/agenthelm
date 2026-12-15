@@ -1,6 +1,6 @@
 # `agenthelm dedupe` 契约（schema_version 1）
 
-English: [dedupe-contract.en.md](dedupe-contract.en.md)
+English: [dedupe-contract.en.md](dedupe-contract.en.md) · [项目开关](control.md)
 
 ```
 agenthelm dedupe --list [--output json]
@@ -11,12 +11,14 @@ agenthelm dedupe <分组id> --keep <mcp ref> --desktop-snippet [--output json|te
 
 分组来自 `agenthelm inventory` 的 `duplicates`。分组 id 稳定：`g-` + SHA-256(`kind|客户端|名字或指纹`) 前 10 位，不随其他条目出现而变。默认预览、零写入；`--apply` 必须带预览给出的 `--expect-plan`，不一致就拒绝（退出码 1）。退出码：0 成功或预览无阻止项；1 阻止项、指纹不一致或失败；2 参数错误。只支持 macOS 与 Linux。
 
+agy 的 `~/.gemini/config/skills` 与 `~/.gemini/antigravity-cli/skills` 若指向同一份 Skill 文件，清单将两个入口列入 `shared_sources`。任何一处改动都可能影响另一处。未确认哪个入口应当保留，去重列表不再建议清理该组。跨客户端的 `skill_hints` 只用于比较，不产生处置组。
+
 ## 处置
 
-- **`--keep <ref> --retire-others`**（只对 Skill 副本生效）：其余副本移动到 `~/.agent-pack/recovery/<时间戳>-dedupe-<分组id>/skills/<名>`（同一恢复目录布局，多个副本时目录名带存储后缀）。归档是移动，不是删除；失败逆序移回。结果给出 `recovery_dir` 与手工恢复的单行 `mv`，本版没有 `restore` 命令。保留项指向要退役目录内部时 `keep-depends-on-retired`。
+- **`--keep <ref> --retire-others`**（只对 Skill 副本生效）：其余副本移动到 `~/.agent-pack/recovery/<时间戳>-dedupe-<分组id>/skills/<名>`（同一恢复目录布局，多个副本时目录名带存储后缀）。归档是移动，不是删除；失败后逐项尝试逆序移回。结果给出 `recovery_dir` 与手工恢复的单行 `mv`，归档使用手工恢复。保留项指向要退役目录内部时 `keep-depends-on-retired`。
 - **证据为 `unknown` 的副本只读**：任何一份为 `unknown` 就 `blocked: evidence-unknown`，不能退役。
-- **MCP 副本**：仅**已受管**的条目（本项目包名的 state 记录了归属：user 级看 `mcps`，local/project 看 `scopes.mcps`）由工具退役：`plan.retire[]` 列出（`managed: true`、16 位 `entry_digest`，无值），原 JSON 片段存入恢复目录 `mcp/<名>@<作用域>.json`，整个配置文件先逐字节备份（`claude.json.before` / `project-mcp.json.before`，均 0600，目录 0700，不打印），`~/.claude.json` 原子改写，state 去掉该归属，任一步失败按字节回滚；预览 = 应用（`plan_digest` 含条目摘要，不一致拒绝且零写入）。恢复沿用手工方式：结果的 `restore[]` 给出放回片段或整份还原备份的步骤，没有 `restore` 命令。**未受管**的副本（手工装的、别的包名的）工具**不编辑**：`plan.manual[]` 给出官方命令 `claude mcp remove --scope <user|local|project> <名>` 与 `cp ~/.claude.json ~/.claude.json.bak` 备份提示，每项 `not_archivable_by_tool: true`、`promise: cannot-promise`；非 Claude 客户端只给「手工删除某文件里的某条目」的说明。只有未受管副本时 `--apply` 的结果为 `manual-only`，零写入。证据 `unknown` 的成员仍 `blocked: evidence-unknown`。其他客户端有同指纹条目时 `warnings` 含 `cross-client-keep-recommended`（跨客户端相同 MCP 不冲突，建议保留，不提供退役）。
-- **`--keep-all --note`** / **`--ignore`** / **`--unignore`**：只写机器级决定文件 `~/.config/agenthelm/ext-decisions.json`（0600，原子写）；内容只有 `{decision, note, kind, client, key, members_digest, at}`，不含任何值。备注最长 200 个字符，疑似令牌的备注拒绝。分组成员变化后 `--list` 把决定标为 `stale`。`--ignore` 可用 `--unignore` 撤销。这三个动作不改任何客户端配置。
+- **MCP 退役**要求项目 ID、包名、作用域和条目摘要唯一匹配，且与保留项的目标和定义一致。每次退役前核对保留项。其他条目保持原样并给出手工操作路径，没有可退役副本时返回 `manual-only`。恢复目录权限 0700，配置、归属备份和 `mcp/<名>@<作用域>.json` 权限 0600。手工恢复前须核对后续修改。
+- **`--keep-all --note`** / **`--ignore`** / **`--unignore`**：只写机器级决定文件 `~/.config/agenthelm/ext-decisions.json`（0600，原子写）；内容只有 `{decision, note, kind, client, key, members_digest, at}`，不含任何值。备注最长 200 个字符，疑似令牌的备注拒绝。所选项目、分组成员、来源修订或定义变化后 `--list` 把决定标为 `stale`。`--ignore` 可用 `--unignore` 撤销。这三个动作不改任何客户端配置。
 
 ## 目标判定（#184）
 
@@ -46,3 +48,9 @@ agenthelm dedupe <分组id> --keep <mcp ref> --desktop-snippet [--output json|te
 ## JSON
 
 `{schema_version, command: "dedupe", mode: "list"|"preview"|"apply"|"desktop-snippet", ...}`。`plan` 的键：`group`、`kind`、`disposition`、`status`（`ready|blocked|manual-only`）、`members[]`、`steps[{id,action,promise}]`、`blocked[{code,message}]`、`warnings[{code,message}]`、`manual[]`、`retire[]`、`plan_digest`、`next.apply`。`plan_digest` 与界面语言无关。键只追加；输出不含 env 值、headers 值或令牌。
+
+## 写入保护
+
+Skill 归档前请检查 `plan.routes[]` 中所选项目的 Opinion 引用。归档时使用移动前的快照复核路由，无法确认时阻止退役。
+
+预览绑定路径、内容、权限和恢复位置。生成来源和不安全的链接需手工核实。恢复目录必须在项目外，Skill 归档需在同一文件系统内移动。失败后逐项尝试回退，出现 `partial` 时核对 `restored`、`unrestored` 和 `recovery_dir`。请保留外部改动，确认后续修改后再考虑整份还原。

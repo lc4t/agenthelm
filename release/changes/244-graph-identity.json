@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "修复同名私密文件导致共享文档从默认图谱、检索和离线页消失的问题。按完整来源路径识别文档，继续隐藏受限引用。",
+    "en": "Keep shared documents visible in the default graph, search results and offline pages when a private file has the same name. Use full source paths and keep restricted references hidden."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

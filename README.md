@@ -67,7 +67,9 @@ codex plugin add opinion-manager@agenthelm
 
 - **在哪运行**：项目根目录的启动器（`agents-init` 生成，缺省名 `menu`，可用 `--entry-name` 改）等同于 `agenthelm project --project <项目>`；没有启动器的项目直接运行 `agenthelm project`。
 - **需要什么**：Python 3.11+ 和一次性安装的用户级运行时，不需要任何 AI 客户端。启动器依次查找 `AGENTHELM_BIN`、用户运行时、PATH 上的 `agenthelm`、已装客户端里的插件，从不通过 npx 临时下载代码；都找不到时会说明原因和下一步。
-- **安装运行时**（只需一次）：`npx @sakanano-moe/agenthelm runtime install --apply`；离线时解压发布包后运行 `python3 <解压目录>/plugins/agent-pack/runtime/agenthelm.py runtime install --apply`。运行时装在 `~/.local/share/agenthelm/`，新版本装在旁边、旧版本保留，`agenthelm runtime use <版本> --apply` 可切回。加 `--link-bin ~/.local/bin` 可以直接用 `agenthelm` 命令。
+- **安装运行时**只需执行一次 `npx @sakanano-moe/agenthelm runtime install --apply`，离线时解压发布包后运行 `python3 <解压目录>/plugins/agent-pack/runtime/agenthelm.py runtime install --apply`。加 `--link-bin ~/.local/bin` 可以直接用 `agenthelm` 命令。新旧版本可并存于 `~/.local/share/agenthelm/`。
+- **静态首页**只展示已有信息，不运行项目事项工具。`items_pending=true` 表示尚未执行，`null` 表示未知。信任项目和工具后，可运行 `./menu progress --all` 查看事项。
+- **切回旧版前**，用可信新版运行 `agenthelm runtime status --offline` 核对来源和当前版本，再用 `agenthelm runtime use <版本>` 预览。核对兼容性后才加 `--apply`。若无法确认目标能安全处理已有资料索引、查询序号或 Claude 原生归属记录，切换退出 2，保留 `current`。请保留原件，参阅[回退限制和恢复](plugins/agent-pack/references/project-compatibility.md#回退限制和恢复)与[原生归属检查](plugins/agent-pack/references/native-interfaces.md#切换运行时前核对原生归属)。
 - **断网**：找资料、看进展、项目指南、本地检查和重建索引都能用；检查更新使用缓存并标出缓存时间，需要联网的更新只预览。
 - **写入**：修复、更新与记录事项都先显示影响，确认（菜单里输入 `yes`，命令行加 `--apply`）后才执行，执行后回读验证并给出恢复位置。你改过的模板文件逐个选择保留或采用；别人刚改过的事项拒绝覆盖。个人规则（Opinion）的新版本只提示，不会被自动采纳。
 - **先看看**：`agenthelm project --demo study`（另有 `personal`、`research`、`blank`）用内置的虚构项目体验，不读写真实文件。
@@ -76,7 +78,7 @@ codex plugin add opinion-manager@agenthelm
 
 ## 技能与 MCP 管理
 
-回答「这台机器上各客户端能看到哪些 Skill 与 MCP、装在哪个作用域、哪些重复、占多少常驻上下文」，并提供受控的移动与去重。读命令零写入；写命令默认预览，确认后 `--apply --expect-plan <预览指纹>` 才执行，被替换或移走的内容进 `~/.agent-pack/recovery/`，本版没有 `restore` 命令，结果给出手工恢复步骤。只在 macOS 与 Linux 上验证过。
+回答「这台机器上各客户端能看到哪些 Skill 与 MCP、装在哪个作用域、哪些重复、占多少常驻上下文」，并提供受控的移动与去重。读命令零写入。移动与去重默认预览，确认后 `--apply --expect-plan <预览指纹>` 才执行，被替换或移走的内容进 `~/.agent-pack/recovery/`，本版没有 `restore` 命令，结果给出手工恢复步骤。只在 macOS 与 Linux 上验证过。
 
 ```bash
 agenthelm inventory --client all                         # 只读：Skill 与 MCP 的作用域、重复、description 字节数、证据等级（含 claude-desktop，只读）
@@ -88,7 +90,7 @@ agenthelm dedupe --list                                  # 重复分组；处置
 
 - **项目级声明**：Project Profile 的 `capabilities.default_scope`、`mcp_scope`、`skill_scope`（都可选，不写则行为不变）声明条目只对本项目生效；`sync` / `reconcile` 加 `--scope user|project|all` 控制本次规划的范围。Claude 的项目级 MCP 写入 `~/.claude.json` 的 local 级或项目 `.mcp.json`，项目级 Skill 是 `.claude/skills` 下的相对符号链接。
 - **只读不下结论**：证据等级为 `unknown` 的条目只展示，不处置；「哪份生效」只在官方文档给出优先级时回答；不打分、不排序、不建议删除。
-- **MCP 的边界**：state 里记录了本项目包归属的条目由工具迁移或退役（原片段与整份配置先备份，失败回滚）；手工装的条目工具不编辑，只给 `claude mcp remove --scope <作用域> <名>`。Claude Desktop 本版只读，去重只生成可粘贴片段。
+- **迁移或退役 MCP 时**，工具只在能核实项目归属、作用域和条目内容时移除源条目，操作前先备份。旧记录不足以确认归属时保留原件，未受管条目给出手工处理指引。Claude Desktop 本版只读，去重只生成可粘贴片段。
 - **客户端驱动**（`agenthelm clients`，#134 第一阶段）：用户声明文件放 `~/.config/agenthelm/clients.d/*.json`，本版只校验、不执行，不支持用它安装新客户端。
 - **未确认（需真机验证）**：Claude local 级条目是否弹批准、Desktop 是否加载某条 MCP、同步盘里符号链接的行为。
 - 契约与细节：[inventory](plugins/agent-pack/references/inventory-contract.md)、[relocate](plugins/agent-pack/references/relocate-contract.md)、[dedupe](plugins/agent-pack/references/dedupe-contract.md)、[能力配置与作用域](plugins/agent-pack/references/capability-config.md)。
@@ -129,6 +131,8 @@ python3 plugins/agents-init/skills/agents-init/scripts/init_project.py \
 审阅后追加 `--apply`。新项目会生成根目录启动器 `menu`（`--entry-name` 改名，`--no-entry` 不生成）；README.md 不存在时新建并写入「怎样使用」，已有的不改动。已初始化的项目用 `--mode entry --entry-name <名称>` 补上入口（加 `--readme-entry` 在 README 末尾追加说明）。已有 v5 项目使用 `--mode migrate`（旧 Profile 自动备份到 `~/.agent-pack/recovery/`，输出写明位置；`--recovery-dir <项目外目录>` 可改位置）。目录里已有自己的文件（没有 Project Profile）时，先 `--mode scan` 看冲突与推荐，再 `--mode adopt` 预览：已有文件原样保留，只补缺失的骨架，改动已有文件须显式选择并先自动备份，见 [agents-init 的 SKILL](plugins/agents-init/skills/agents-init/SKILL.md)。新项目默认 `work.mode=case-workspace`：持久工作、资料与交付物归入 Case，见 [Case 工作目录](plugins/project-orchestrator/references/case-workspaces.md)。常驻文件如何分层、内容放哪一层，见[渐进式加载约定](plugins/agents-init/references/layering.md)。
 
 ## 检查与更新
+
+使用 Claude Code 原生 `sync` 或 `reconcile` 的脚本请先看[升级步骤](MIGRATION.md#运行时回退与原生同步)。已核实的受管更新照常执行。只有实际替换冲突项时才新增摘要要求，须先预览、逐项核对，再传入该次预览的摘要。
 
 ```bash
 npx @sakanano-moe/agenthelm check            # 只读：插件、项目模板/样例与 Opinion 是否落后
@@ -186,9 +190,9 @@ npx @sakanano-moe/agenthelm check --show-skipped       # 列出被跳过的项�
 | AI 客户端里的插件、MCP / Skill 安装 | 各客户端自己的目录与配置文件 | 否：每台机器运行 `sync --client … --apply` |
 | MCP 认证的环境变量值 | 启动客户端的本机进程环境 | 否：不要放进项目或同步盘 |
 | 版本缓存 | `$XDG_CACHE_HOME` 或 `~/.cache` 下的 `agenthelm/latest.json` | 否 |
-| `wf` / 找资料的交付物台账 | `~/.cache/agenthelm/assets/<项目绝对路径的摘要>/` | 否：路径不同就是两份台账，各自重建 |
+| `wf` / 找资料的交付物台账 | `~/.cache/agenthelm/assets/v3-<项目绝对路径的摘要>/` | 否：路径不同就是两份台账，各自重建 |
 
-- **`wf` 的结果为什么可能不同**：台账按项目的绝对路径各存一份；查找行为还取决于这台机器装的 project-orchestrator 版本，以及项目里可选的 `asset-synonyms.json`（同义词，随项目同步）。要排查，先用 `check --fingerprint` 确认两台机器的脚手架一致，再用 `fix rebuild-index` 重建本机台账。
+- **`wf` 的结果为什么可能不同**：台账按项目的绝对路径各存一份；查找行为还取决于这台机器装的 project-orchestrator 版本，以及项目里可选的 `asset-synonyms.json`（同义词，随项目同步）。要排查，先用 `check --fingerprint` 确认两台机器的脚手架一致，再用 `fix rebuild-index --apply` 重建本机台账。回退前请检查[旧版缓存和源文件权限](plugins/project-orchestrator/references/wf-compatibility.md#升级和回退)。
 - **`which wf` / `which agenthelm` 为空**：运行时没装时 `./menu` 仍通过客户端插件运行；`wf` 是单独的查找命令，运行时不提供它，用 `./menu find 词` 或 `agenthelm project find 词` 代替。`agenthelm runtime install --link-bin ~/.local/bin` 只建 `agenthelm` 的命令链接。
 - **同步盘提示**：`health` 检测到项目位于同步盘时给出一条本机提示（不改任何文件）；`fix sync-folder` 列出项目里的可重建目录和处理方案，**不会替你移动或删除任何内容**。要把 `.venv`、`node_modules` 等移出同步盘，用下一节的 `agenthelm local-only`。
 - 同步服务可能留下 `check-decisions 2.json` 之类的冲突副本；`check` 会提示，合并到 `check-decisions.json` 后删除副本。

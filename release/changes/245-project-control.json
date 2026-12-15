@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "新增 Claude Code 项目 Skill 与 MCP 开关的离线预览、确认和恢复。迁移和去重复核归属、文件与目标，逐项报告恢复失败。旧包名记录需手工核实。",
+    "en": "Preview, confirm and restore Claude Code project Skill and MCP switches offline. Moves and deduplication verify ownership, files and targets and report incomplete recovery. Review legacy slug-only ownership manually."
+  },
+  "changes": [{
+    "scope": "agent-pack",
+    "level": "minor",
+    "actions": [],
+    "user_action_required": [],
+    "touches": [".claude/settings.local.json"],
+    "default_for_existing": "off",
+    "template_changes": [],
+    "contracts": []
+  }],
+  "suite": null
+}

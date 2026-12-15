@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "核对旧版完整导出包与原条目，支持首次改源后按类型更新。缺少项目身份证据时仍需单独核实，补录记录与执行更新分开确认。",
+    "en": "Verify the original full export and live entries for partial updates after source changes. Unbound packages still need separate identity review before an update."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

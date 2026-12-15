@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "agenthelm doctor 自 7.0.0 起弃用，仍可使用。移除版本未定，JSON 中的 removal 为 null。请改用 agenthelm check 并读取 diagnostics。",
+    "en": "agenthelm doctor is deprecated as of 7.0.0 and remains available. No removal version has been set, so removal is null in JSON. Use agenthelm check and read diagnostics."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "advisory",
+      "template_changes": [],
+      "contracts": []
+    },
+    {
+      "scope": "suite",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "advisory",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

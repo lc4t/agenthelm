@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "原生同步与 Skill 迁移在回滚时保留已被替换或含新增文件的父目录，并列出未恢复路径。",
+    "en": "Report incomplete rollback when native sync or Skill relocation leaves a newly created parent in place after a replacement or an external addition."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

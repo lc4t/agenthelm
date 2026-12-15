@@ -386,8 +386,9 @@ class ProjectProviderHealthTests(test_project_real.RealProjectCase):
         script = Path(test_project_real.ROOT) / "plugins/project-orchestrator/runtime/memory.py"
         raw = subprocess.run([sys.executable, str(script), "check", "--project", str(root), "--today", "2026-03-01"],
                              capture_output=True, text=True, check=False)
-        self.assertTrue({"unreadable", "summary-section-missing", "summary-too-large"} <= {item["code"] for item in json.loads(raw.stdout)["problems"]},
-                        raw.stdout)
+        self.assertEqual(raw.returncode, 0, raw.stdout)
+        self.assertEqual(json.loads(raw.stdout)["scope"], "startup")
+        self.assertEqual(json.loads(raw.stdout)["problems"], [])
         self.assertEqual(self.memory_findings(root), [])
         (root / "policy.json").write_text(json.dumps({"index": {"max_lines": 1}, "startup_bundle": {"max_bytes": 100, "files": ["AGENTS.md"]},
                                                       "chat_summary": {"path": "summary.md", "required_sections": ["缺失的小节"], "max_bytes": 1}}),

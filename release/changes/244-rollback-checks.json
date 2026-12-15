@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "回退说明补充早期开发版缓存的检查方法，涵盖旧版可单独读取的序号和哈希。",
+    "en": "Explain how to check for earlier development caches before a rollback, including result numbers and hashes older versions can read separately."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "advisory",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

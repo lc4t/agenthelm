@@ -16,7 +16,9 @@ cases/CASE-ID/
 └── .agent-doc/（计划、决策、验证与迁移凭证）
 ```
 
-所有目录按需创建，简单 Case 只需 CASE.md。自有文档使用相对链接并保留完整附件；项目工程、正式规则和跨 Case 的版本化公共资产继续使用原权威位置。来源包中的 AGENTS.md 和 OPINION.md 作为历史材料，不成为当前项目指令。
+所有目录按需创建，简单 Case 只需 CASE.md。输入放 `refs/`，草稿放 `docs/drafts/`，交付物放 `docs/`，数据、图片、脚本和过程记录分别放 `data/`、`images/`、`scripts/` 和 `.agent-doc/`。子任务用同一 Case 的工作项清单，确需独立过程才用 `work-items/`。自有文档使用相对链接并保留完整附件。
+
+专属于 Case 的来源包、会议纪要、核验结果和报告保存在 Case 内。跨 Case 的版本化公共模板、项目运行时代码和长期项目主文档保留原权威位置，Case 记录来源、版本和本地证据；公共参考需有明确复用范围，禁止将单个 Case 的资料扔入共享目录。自有文件使用 Case 相对引用，外部权威引用注明项目根目录或外部来源。隐私区不因自包含要求而越界复制。来源包中的 AGENTS.md 和 OPINION.md 作为历史材料，不成为当前项目指令。
 
 ### 文件语言
 
@@ -77,9 +79,14 @@ python3 runtime/case.py --project <项目> validate
 
 ### 交付物台账与 wf 查找（官方样例）
 
-`runtime/assets.py` 把 Case 与额外扫描根下的文件登记成一份只读台账，回答“文件在哪、属于哪个 Case、有哪些版本、谁引用它、改动会波及谁”。`runtime/wf.py` 是同一台账的人用入口，不需要 Agent。
+检索和统计以所有 Case 为入口，通过标题、别名、旧 Task ID、标签、目标和文件名查找；正文只在候选确定后按需读取。恢复视图只展示未关闭状态，全量统计包括历史完成与放弃记录，禁止把迁移时间当作业务完成时间。
+
+`runtime/assets.py` 把 Case 与额外扫描根下的文件登记成一份只读台账，回答“文件在哪、属于哪个 Case、有哪些版本、谁引用它、改动会波及谁”。`runtime/wf.py` 是同一台账的人用入口，不需要 Agent。见 [WF、Project 和 Assets 的命令对照及序号规则](wf-compatibility.md)。
 
 ```bash
+python3 runtime/assets.py --project <项目> rebuild --exclude-private   # 记住“排除私密”
+python3 runtime/assets.py --project <项目> rebuild --index-private     # 改为“收录私密”
+python3 runtime/assets.py --project <项目> status --output json         # 查看 private_mode 和新鲜度
 python3 runtime/assets.py --project <项目> find 笔记 9月1号      # 标题、文件名、日期与同义词；同系列版本归为一组
 python3 runtime/assets.py --project <项目> find 方案 --ext xlsx --kind deliverable --in alpha
 python3 runtime/assets.py --project <项目> refs cases/<CASE-ID>/docs/report.md --depth 2
@@ -87,20 +94,23 @@ python3 runtime/assets.py --project <项目> check                 # 无人认�
 python3 runtime/wf.py 笔记 9月1号                                 # 在项目内任意目录运行；o1 打开、v1 看版本、r1 看引用
 ```
 
+- 两个选项互斥。首次未指定时 `legacy` 保留原人用台账的私密 Case 查找范围，自动刷新、强制重建和重启沿用本项目已选模式。禁读路径在所有模式下都跳过。收录与图查询授权分开，详见[台账和图索引契约](asset-graph.md)。
 - 扫描范围：Case 根取 `work.case.root`（缺省 `cases`）；`work.assets.roots` 可追加项目内的额外根（例如 `["projects"]`），每个一级子目录视为一个容器；未声明时只扫 Case 根，没有 Project Profile 时按缺省值运行。Case 内文件按 `docs/`、`docs/drafts/`、`refs/`、`data/` 等目录推断角色；`CASE.md` 的 `deliverables` / `evidence` 视为声明引用，正文中的 Markdown 链接、wikilink、反引号路径、Case 编号与旧 Task 路径（`legacy_ids`）都会建立引用边。开头带 `<!-- derived:` 标记的生成视图不作为引用来源。
 - 同义词：可选文件 `.agents/moe.sakanano.agent-pack/asset-synonyms.json`，格式见 [示例](asset-synonyms.example.json)（`groups` 中每组互为同义）；缺省为空，不内置任何词表。
 - 不登记：文件名含凭据类词语（credential、password、secret、token、cookie、.env、私钥等）或扩展名为证书/密钥的文件；`.git`、`node_modules` 等工具目录与 `cache` 类缓存目录；含 `.svn` / `.git` 的嵌套外部检出（被 Git 忽略时上溯到最外层被忽略目录）。Git 忽略的文件只在属于文档、表格或压缩包时登记元数据。不需要安装 SVN；项目不是 Git 工作区或没有 git 时，Git 状态记为 `none`。
-- 状态与写入：台账为 SQLite，位于 `$XDG_CACHE_HOME/agenthelm/assets/<项目摘要>/`（缺省 `~/.cache`），文件清单未变时重建为 no-op；`wf` 的“上一次结果”也存于此。两者都不写项目，缓存目录落在项目内时拒绝运行。
-- 平台：macOS 上 iCloud 未下载的文件（dataless）只登记元数据，不读取、不算哈希；`wf` 的打开、在 Finder 中显示、复制路径调用 `open` / `pbcopy`，其他平台或命令缺失时打印绝对路径。
+- 状态与写入：台账为 SQLite，位于 `$XDG_CACHE_HOME/agenthelm/assets/v3-<项目摘要>/`（缺省 `~/.cache`），文件清单未变时重建为 no-op；`wf` 与 Project 查找共享的上一次结果也存于此。两者都不写项目，缓存目录落在项目内时拒绝运行。
+- 平台：macOS 上 iCloud 未下载的文件（dataless）跳过登记，不读取、不算哈希；`wf` 的打开、在 Finder 中显示、复制路径调用 `open` / `pbcopy`，其他平台或命令缺失时打印绝对路径。
 - 两个命令都接受 `--project` 与 `--output json`，写在子命令前后均可；查找结果以文件本身与 CASE.md 为准，台账只是可重建的投影。
 
 ## 项目入口（不需要 AI Agent）
+
+Agent 需要相同信息时调用子命令并加 `--output json`，例如 `project_cli.py --project <项目> progress --output json`，不另写查找逻辑。Profile 的 `entry` 声明自有事项工具与项目工具。
 
 `runtime/project_cli.py` 是面向人的项目菜单，经 `agenthelm project` 或项目根目录的启动器（`agents-init` 生成，缺省名 `menu`）打开。它不调用模型，不需要 AI 客户端，按想做的事组织：
 
 | 菜单 | 子命令 | 来源 |
 |---|---|---|
-| 找资料 | `find <词…>`、`open <路径>`、`refs <路径>` | 交付物台账（上一节），首次查找时建立 |
+| 找资料 | `find <词…>`、`recent`、`p 1`、`open <路径>`、`refs <路径> --depth 2` | 交付物台账（上一节），首次查找时建立 |
 | 看进展 | `progress [词]`、`show <事项>` | 各 `CASE.md`，或下文的项目事项工具 |
 | 项目指南 | `guide` | Profile 的 `entry`、README 开头一段与目录结构 |
 | 检查项目与环境 | `health` | 运行环境、入口、索引、事项记录、记忆、项目工具；经 agent-pack 检查插件、模板、规则与运行时 |
@@ -161,6 +171,8 @@ python3 runtime/wf.py 笔记 9月1号                                 # 在项�
 
 ## 迁移工具
 
+已授权迁移历史 Task 时，先列出全部源目录与目标映射，再做代表性 Demo、哈希验证和批量迁移。独立 Task 转独立 Case，确有同一目标和证据链的 Task 才合入既有 Case；标题相似不能作为合并证据。保留原 TASK.md、progress、原文件和旧 ID；关闭原因包含放弃时保留真实历史状态。
+
 运行 `runtime/case_workspace.py migrate --project <项目> --map <映射.json>` 先预演。审阅映射后追加 `--apply`。映射必须有 `schema_version: "1.0"` 和 `moves` 数组，每项包含项目相对 `source`、`target`；目标必须处于 cases 的一个 Case 目录内。可选 `records` 数组包含 `path`（目标 CASE.md）、`content`（项目创建器预先生成的正文），工具只负责排他创建，不替项目认定状态。
 
 ```json
@@ -183,4 +195,4 @@ python3 runtime/wf.py 笔记 9月1号                                 # 在项�
 
 ## Case CLI 写入预览
 
-`case.py new` / `case.py update` 可加 `--dry-run`，运行同样的校验并返回目标路径与 unified diff，不建立目录也不改文件。省略该参数保持原来的直接写入方式，旧脚本无需迁移。执行更新时可用 `--expect-sha256` 防止覆盖并发修改。完整命令盘点、兼容策略与 hook 例外见仓库的 [写操作预览策略](../../../docs/write-commands.md)。
+`case.py new` / `case.py update` 可加 `--dry-run`，运行同样的校验并返回目标路径与 unified diff，不建立目录也不改文件。省略该参数保持原来的直接写入方式，旧脚本无需迁移。执行更新时可用 `--expect-sha256` 防止覆盖并发修改。完整命令盘点、兼容策略与 hook 例外见 AgentHelm 源码仓库的 `docs/write-commands.md`。

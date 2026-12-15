@@ -19,7 +19,7 @@ import hashlib
 import json
 import os
 import shlex
-import stat
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -30,10 +30,14 @@ if str(RUNTIME_DIR) not in sys.path:
 import agent_pack_clients as registry  # noqa: E402
 import agent_pack_config as core  # noqa: E402
 import agent_pack_ext_common as ext  # noqa: E402
-import agent_pack_mcp_json as mcp_json  # noqa: E402
+import agent_pack_guard as guard  # noqa: E402
+import agent_pack_native_ownership as evidence  # noqa: E402
 import agent_pack_inventory as inv  # noqa: E402
 import agent_pack_reach as reach  # noqa: E402
 from i18n_agent_pack import _, N_  # noqa: E402
+
+INTERFACE_REQUIRES = (("agent-pack.native-state", "read", 2, 2),
+                      ("agent-pack.native-state", "write", 2, 2))
 
 # Writers as data: the clients whose MCP stores this module knows how to edit are the ones whose driver declares a
 # ``native-package`` sync, with the scopes their ``stores.mcp`` declare. Whether a client supports project-level writes is
@@ -62,13 +66,7 @@ def manual_backup(client: str) -> str:
 
 WIDEN_WARNING = N_("放宽：这个 MCP 之后在所有项目里可见")
 
-ACTION_TEXT = {
-    "write-mcp-entry": N_("写入 {to}：条目 {name}（原样复制，不显示任何值）"),
-    "verify-mcp-readback": N_("读回校验 {to}：条目 {name} 与源逐字段一致"),
-    "retire-mcp-entry": N_("校验通过后从 {from} 移除源条目 {name}；原片段存入恢复目录 mcp/（0600），配置文件先整份逐字节备份"),
-    "update-state": N_("更新 agent-pack 的归属记录：{name} → {place}"),
-    "manual-remove-mcp": N_("{ref}：不可由工具归档，见下面的手工命令"),
-}
+ACTION_TEXT = ext.MCP_ACTION_TEXT
 
 
 def entry_hash(entry: Any) -> str:
@@ -94,8 +92,9 @@ def _root_and_package(project: Path) -> tuple[Path, str | None, Any]:
 
 def read_entry(home: Path, root: Path, scope: str, name: str) -> tuple[Any, str | None]:
     """(raw entry or ``None``, problem). ``problem`` is a short code when the store cannot be read as expected."""
-    native = _native()
     try:
+        core.require_native_interfaces(__file__)
+        native = _native()
         if scope == "project":
             servers, problem = native._read_project_file(native._project_file(root))
             return servers.get(name), problem
@@ -108,22 +107,92 @@ def read_entry(home: Path, root: Path, scope: str, name: str) -> tuple[Any, str 
         return None, "config-unreadable"
 
 
-def ownership(home: Path, package: str | None, scope: str, name: str) -> dict:
-    """Whether the project's agent-pack state owns the entry at that scope, and the hash it recorded.
+def state_files(home):
+    directory = _native().state_path(home, "unused").parent
+    guard.directories(directory / "unused")
+    return sorted(directory.glob("*.json"))
 
-    Only the state of this project's package counts; an entry owned by another package's state (or by none) is unmanaged.
-    """
+
+def inputs(home, root, package, scopes):
+    """Bind both stores and *all* competing claims, including the absence of new records."""
+    core.require_native_interfaces(__file__)
     native = _native()
-    state = native._read_state(home, package) if package else {}
-    if scope == "user":
-        mcps = state.get("mcps") if isinstance(state.get("mcps"), dict) else {}
-        recorded = mcps.get(name)
-        places = native._state_scopes(state, "mcps")
-        owned = name in mcps and places.get(name, "user") == "user"
-        return {"managed": owned, "recorded_hash": recorded if owned else None, "package": package}
-    owned = native._state_scopes(state, "mcps").get(name) == PLACE[scope]
-    hashes = native._project_hashes(state)
-    return {"managed": owned, "recorded_hash": hashes.get(name) if owned else None, "package": package}
+    files = {"config": guard.capture(native.user_config(home), bool(set(scopes) - {"project"})),
+             "project": guard.capture(native._project_file(root), "project" in scopes)}
+    paths = state_files(home)
+    primary = native.state_path(home, package)
+    alternate = evidence.project_record(primary, root)
+    selected = alternate if alternate in paths else primary
+    for i, path in enumerate(paths):
+        key = "state" if package and path == selected else f"claim-{i}"
+        files[key] = guard.capture(path, key == "state")
+    for file in files.values():
+        file.object()
+    if "state" in files:
+        native.require_receipt_format(files["state"])
+    return files
+
+
+def ownership(files, root, package, scope, name, raw):
+    """A slug locates a record. Only a unique project, place and current entry digest permit retirement."""
+    pid = core.project_id(root)
+    claims = []
+    for label, file in files.items():
+        if label in ("config", "project"):
+            continue
+        state = file.object()
+        if label != "state":
+            try:
+                if (evidence.competes(state, file.path, pid, PLACE.get(scope, "user"), name)
+                        and not (scope in PLACE and evidence.separate_legacy_project(state, file.path, pid, name))):
+                    return False
+            except guard.Changed:
+                return False
+            continue
+        try:
+            state = evidence.validate_receipt(state, root)
+        except guard.Changed:
+            return False
+        users = state.get("mcps", {})
+        places = _native()._state_scopes(state, "mcps")
+        hashes = _native()._project_hashes(state)
+        scopes = state.get("scopes", {})
+        if (not isinstance(users, dict) or state.get("schema_version") != 1 or not isinstance(scopes, dict)
+                or not all(isinstance(scopes.get(k, {}), dict) for k in ("mcps", "skills", "project_hashes"))):
+            return False
+        if name not in users and name not in places and name not in hashes:
+            continue
+        place = PLACE.get(scope, "user")
+        try:
+            digest = users.get(name) if scope == "user" else evidence.project_entries(state).get((place, name))
+        except guard.Changed:
+            return False
+        if "installation" in state:
+            valid = evidence.Installation(state).owns_mcp(place, name, raw, digest, exact=True)
+        else:
+            valid = digest == entry_hash(raw) and "updated_at" not in state
+        claims.append(valid and label == "state" and state.get("package") == package and state.get("project_id") == pid)
+    return claims == [True]
+
+
+def bind(plan, ctx, scopes):
+    home, root = ctx["home"], ctx.get("root", ctx["project"])
+    try:
+        if root != ctx["project"] or not root.is_dir():
+            raise guard.Changed("outside-project")
+        ext.check_recovery(home, root, ctx["recovery_override"])
+        files = inputs(home, root, ctx["package"], scopes)
+        ctx["files"] = files
+        plan["write_guard"] = guard.digest([root, *(f.token for f in files.values())])
+        return files
+    except (OSError, RuntimeError, ValueError):
+        plan["blocked"].append(ext.blocked("unsafe-store", _("配置或归属文件有冲突、不可写或链接不安全，请手工核对。")))
+        return None
+
+
+def generated(home, entry):
+    return any(_native()._references(entry, home / part) for part in
+               (".claude/agent-pack", ".claude/plugins", ".agent-pack", ".agents/plugins"))
 
 
 # ------------------------------------------------------------------ plan
@@ -178,7 +247,8 @@ def build_plan(home: Path, project: Path, ref: str, to: str, allow_widen: bool =
     target_client, target_scope = target
 
     report = inv.observe(home, root, inv.clients_with(src_client), "mcp", "all")
-    item = next((entry for entry in report["mcps"] if entry["ref"] == ref), None)
+    matches = [entry for entry in report["mcps"] if entry["ref"] == ref]
+    item = matches[0] if len(matches) == 1 else None
     if item is None:
         near = sorted(entry["ref"] for entry in report["mcps"] if entry["name"] == name)
         blocks.append(ext.blocked("source-not-found", _("没有找到这个 MCP 引用"), candidates=near))
@@ -218,12 +288,27 @@ def build_plan(home: Path, project: Path, ref: str, to: str, allow_widen: bool =
     if raw is None or problem or not isinstance(raw, dict):
         blocks.append(ext.blocked("source-unreadable", _("读不到源条目（配置文件结构不被识别或已变化），不迁移")))
         return _finish(plan), ctx
-    owner = ownership(home, package, item["scope"], name)
+    ctx.update(home=home, project=project, root=root, package=package, recovery_override=recovery_override)
+    files = bind(plan, ctx, [target_scope, item["scope"]])
+    if files is None:
+        return _finish(plan), ctx
+    if not re.fullmatch(r"[\w.-]+", name) or name in (".", "..") or generated(home, raw):
+        blocks.append(ext.blocked("generated-or-unsafe", _("请在原管理来源处理这个条目。")))
+    managed = ownership(files, root, package, item["scope"], name, raw)
+    claims = [file.object() for label, file in files.items() if label not in ("config", "project")]
+    source_state = files["state"].object() if "state" in files else {}
+    nested = source_state.get("project_receipts", {})
+    pid = core.project_id(root)
+    if direction == "widen" and (not isinstance(nested, dict) or pid in nested or managed and (
+            files["state"].path != _native().state_path(home, package) or source_state.get("project_id") != pid)):
+        blocks.append(ext.blocked("ownership-unknown", _(
+            "请核对项目根和顶层归属记录。独立项目记录只允许项目内迁移，不能迁往用户级。")))
+    if direction == "widen" and not managed and any(
+            not isinstance(state.get("mcps", {}), dict) or name in state.get("mcps", {})
+            or name in _native()._state_scopes(state, "mcps") for state in claims):
+        blocks.append(ext.blocked("ownership-unknown", _("归属未确认，不能扩大范围。")))
     current_hash = entry_hash(raw)
-    plan["source"].update(managed=owner["managed"], entry_digest=current_hash[:16])
-    if owner["managed"] and owner["recorded_hash"] and owner["recorded_hash"] != current_hash:
-        plan["warnings"].append(ext.warning("modified-since-sync", _("源条目自上次同步后被改过：仍按受管处理，原片段会完整存入恢复目录")))
-
+    plan["source"].update(managed=managed, entry_digest=current_hash[:16])
     # target side
     existing, target_problem = read_entry(home, root, target_scope, name)
     native = _native()
@@ -236,9 +321,14 @@ def build_plan(home: Path, project: Path, ref: str, to: str, allow_widen: bool =
     elif not native._writable(native.user_config(home) if target_scope != "project" else native._project_file(root)):
         blocks.append(ext.blocked("target-not-writable", _("目标文件不可写")))
     if target_scope == "project":
-        if item.get("has_inline_secret"):
+        portable = core._portable_mcp(name, {**raw, "type": "streamable-http"} if raw.get("type") == "http" else raw)
+        if (item.get("has_inline_secret") or not portable.portable or core.SECRET_VALUE_RE.search(json.dumps(raw))
+                or any(not isinstance(raw.get(k, {}), dict)
+                       or any(not core.ENV_REFERENCE_RE.fullmatch(str(v)) for v in raw[k].values())
+                       for k in ("headers", "env") if k in raw)
+                or any(key not in {"command", "type", "args", "env", "cwd", "url", "headers"} for key in raw)):
             blocks.append(ext.blocked("inline-secret-in-project-file", _("条目含内联密钥值，不能写入项目文件 .mcp.json；请先改成 ${VAR} 引用（工具不改写条目）")))
-        fields = native.machine_specific(raw, home, root)
+        fields = native.machine_specific(raw, home, root) if isinstance(raw.get("args", []), list) else ["args"]
         if fields:
             blocks.append(ext.blocked("machine-specific-in-project-file", _("条目含本机路径（{0}），不能写入项目文件 .mcp.json").format(", ".join(fields)), fields=fields))
         plan["confirmations"].append({
@@ -251,7 +341,7 @@ def build_plan(home: Path, project: Path, ref: str, to: str, allow_widen: bool =
         if explicit and declared != landing:
             plan["warnings"].append(ext.warning("declaration-differs", _("项目 Profile 把 {0} 声明为 {1} 级：下次 sync 会按声明处理它，请同步更新声明").format(name, declared)))
 
-    plan["retire_source"] = owner["managed"] and not keep_source
+    plan["retire_source"] = managed and not keep_source
     if not blocks:
         steps = plan["steps"]
         steps.append(ext.step("s1", "create-recovery-dir", "certain", to=plan["recovery_base"]))
@@ -261,7 +351,7 @@ def build_plan(home: Path, project: Path, ref: str, to: str, allow_widen: bool =
             steps.append(ext.step("s4", "retire-mcp-entry", "certain", name=name, **{"from": plan["source"]["path"]}))
             steps.append(ext.step("s5", "update-state", "certain", name=name,
                                   place="user" if target_scope == "user" else PLACE[target_scope]))
-        elif not owner["managed"]:
+        elif not managed:
             plan["manual"].append(manual_entry(ref, item["client"], item["scope"], store, name))
             steps.append(ext.step("s4", "manual-remove-mcp", "cannot-promise", ref=ref))
             plan["warnings"].append(ext.warning("mcp-not-archivable", _("未受管条目不可由工具归档：只复制到新位置，原位置不动；要移除请按下面的手工命令（先自己备份）")))
@@ -274,15 +364,15 @@ def build_plan(home: Path, project: Path, ref: str, to: str, allow_widen: bool =
                             "other_machines": item["scope"] == "project" and target_scope == "user"},
                      reach.facts_for("mcp", [name], home, root))
     plan["status"] = "blocked" if blocks else "ready"
-    ctx.update(home=home, project=root, recovery_override=recovery_override, entry=raw, package=package,
-               source_scope=item["scope"], target_scope=target_scope, name=name)
+    ctx["rebuild"] = lambda: build_plan(home, project, ref, to, allow_widen, keep_source, recovery_override, mode)
+    ctx.update(entry=raw, source_scope=item["scope"], target_scope=target_scope, name=name)
     return _finish(plan), ctx
 
 
 # ------------------------------------------------------------------ writing
 
 def _write_state(path: Path, data: dict) -> None:
-    core._write_json_atomic(path, data, mode=0o600)
+    core._write_json_atomic(path, data, mode=guard.capture(path).mode)
 
 
 def state_after(state: dict, name: str, from_scope: str, to_scope: str | None, new_hash: str | None) -> dict:
@@ -294,21 +384,23 @@ def state_after(state: dict, name: str, from_scope: str, to_scope: str | None, n
     new = copy.deepcopy(state)
     mcps = new.get("mcps") if isinstance(new.get("mcps"), dict) else {}
     scopes = new.get("scopes") if isinstance(new.get("scopes"), dict) else {}
-    places = scopes.get("mcps") if isinstance(scopes.get("mcps"), dict) else {}
-    hashes = scopes.get("project_hashes") if isinstance(scopes.get("project_hashes"), dict) else {}
-    for known in mcps:
-        places.setdefault(known, "user")
-    mcps.pop(name, None)
-    places.pop(name, None)
-    hashes.pop(name, None)
+    entries = evidence.project_entries(state)
+    source = PLACE.get(from_scope, "user")
+    if source == "user":
+        mcps.pop(name, None)
+    else:
+        entries.pop((source, name), None)
+    target = PLACE.get(to_scope, "user")
     if to_scope == "user":
         mcps[name] = new_hash
-        places[name] = "user"
     elif to_scope is not None:
-        places[name] = PLACE[to_scope]
-        hashes[name] = new_hash
+        entries[target, name] = new_hash
+    if "installation" in new:
+        proof = new["installation"].pop(f"mcp:{source}:{name}", {})
+        if to_scope is not None:
+            new["installation"][f"mcp:{target}:{name}"] = {**proof, "entry": new_hash}
     scopes.setdefault("skills", {})
-    scopes.update(mcps=places, project_hashes=hashes)
+    scopes.update(evidence.project_fields(mcps, entries))
     new.update(mcps=mcps, scopes=scopes)
     return new
 
@@ -317,64 +409,84 @@ def _fragment_name(name: str, scope: str) -> str:
     return f"{name}@{scope}.json"
 
 
-def apply_edits(home: Path, root: Path, recovery: Path, edits: list[dict], state_package: str | None = None,
-                state_change: dict | list[dict] | None = None) -> dict:
-    """Apply ``edits`` (``{"op": "set"|"drop", "scope", "name", "entry"?}``) and the optional state change in one
-    transaction. Config and project-file writes are atomic; any failure puts every touched file back byte for byte and
-    re-raises. Returns the recovery fragment paths of the dropped entries."""
+class EditFailure(Exception):
+    def __init__(self, cause, evidence):
+        self.result = guard.failure(cause, evidence)
+
+
+def failed(exc, recovery, home, root):
+    result = exc.result if isinstance(exc, EditFailure) else guard.failure(exc)
+    return {**result, "recovery_dir": ext.display(recovery, home, root) if recovery else None}
+
+
+def apply_edits(home, root, recovery, edits, files, state_change=None, *, kept=None):
+    """Publish and check every destination before retirement, even for two sections of one file."""
+    core.require_native_interfaces(__file__)
     native = _native()
-    config_path = native.user_config(home)
-    project_file = native._project_file(root)
-    state_path = native.state_path(home, state_package) if state_package else None
-    snapshots: dict[Path, tuple[bytes | None, int]] = {}
-    for path in (config_path, project_file, state_path):
-        if path is not None:
-            snapshots[path] = (path.read_bytes() if path.is_file() else None,
-                               stat.S_IMODE(path.stat().st_mode) if path.is_file() else 0o600)
-    config = native._read_config(home)
-    config_before = json.loads(json.dumps(config))
-    fragments: list[Path] = []
-    file_data: dict[str, Any] | None = None
-    touched: list[Path] = []
+    if state_change:
+        native.require_receipt_format(files["state"])
+    states = sorted(f.path for k, f in files.items() if k not in ("config", "project"))
+
+    def validate():
+        if state_files(home) != states:
+            raise guard.Changed("claims-changed")
+
+    tx = guard.Transaction(files, validate)
+    config, project = files["config"].object(), files["project"].object()
+    fragments = []
     try:
+        tx.check()
+        if state_change:
+            file = files["state"]
+            original = file.object()
+            selected = evidence.validate_receipt(original, root)
+            after = selected
+            for change in ([state_change] if isinstance(state_change, dict) else state_change):
+                after = state_after(after, **change)
+            after["updated_at"] = ext_stamp()
+            if selected is not original:
+                after = evidence.with_project_receipt(original, after)
+            evidence.validate_receipt(after, root)
         for edit in edits:
             if edit["op"] == "drop":
                 path = recovery / "mcp" / _fragment_name(edit["name"], edit["scope"])
                 ext.write_private_json(path, {"schema_version": ext.SCHEMA_VERSION, "name": edit["name"],
                                               "scope": edit["scope"], "store": STORE_PATH[edit["scope"]],
                                               "entry": edit["entry"]})
-                os.chmod(path, 0o600)
                 os.chmod(path.parent, 0o700)
                 fragments.append(path)
         if any(e["scope"] != "project" for e in edits):
-            _backup(recovery, "claude.json.before", snapshots[config_path][0])
+            _backup(recovery, "claude.json.before", files["config"].raw)
         if any(e["scope"] == "project" for e in edits):
-            _backup(recovery, "project-mcp.json.before", snapshots[project_file][0])
-            file_data = mcp_json.read_config(project_file) if snapshots[project_file][0] is not None else {}
-        for edit in edits:
-            servers = _servers_for(native, config, file_data, edit["scope"], root, create=edit["op"] == "set")
-            if edit["op"] == "set":
-                servers[edit["name"]] = edit["entry"]
-            elif servers is not None:
-                servers.pop(edit["name"], None)
-        if config != config_before:
-            touched.append(config_path)
-            core._write_json_atomic(config_path, config, mode=snapshots[config_path][1] if snapshots[config_path][0] else 0o600)
-        if file_data is not None:
-            touched.append(project_file)
-            core._write_json_atomic(project_file, file_data, mode=snapshots[project_file][1] if snapshots[project_file][0] else 0o644)
-        if state_package and state_change is not None and state_path is not None:
-            after = native._read_state(home, state_package)
-            for change in ([state_change] if isinstance(state_change, dict) else state_change):
-                after = state_after(after, **change)
-            touched.append(state_path)
-            _write_state(state_path, after | {"updated_at": ext_stamp()})
-        _verify(home, root, edits)
-    except Exception:
-        for path in reversed(touched):
-            data, mode = snapshots[path]
-            native._restore_bytes(path, data, mode)
-        raise
+            _backup(recovery, "project-mcp.json.before", files["project"].raw)
+        if state_change:
+            _backup(recovery, "state.json.before", files["state"].raw)
+        targets = [e for e in edits if e["op"] == "set"]
+        drops = [e for e in edits if e["op"] == "drop"]
+        for edit in targets + drops:
+            setting = edit["op"] == "set"
+            scope, name = edit["scope"], edit["name"]
+            servers = _servers_for(native, config, project, scope, root, create=setting)
+            if setting:
+                if name in servers:
+                    raise guard.Changed("target-present")
+                servers[name] = edit["entry"]
+            else:
+                _verify(home, root, targets or [kept])
+                if not servers or entry_hash(servers.get(name)) != entry_hash(edit["entry"]):
+                    raise guard.Changed("source-changed")
+                del servers[name]
+            if scope == "project":
+                tx.json("project", project)
+            else:
+                tx.json("config", config)
+            _verify(home, root, [edit])
+        if state_change:
+            evidence.publish(tx, after, root, writer=lambda: _write_state(file.path, after))
+        _verify(home, root, edits + ([kept] if kept else []))
+        tx.check()
+    except Exception as exc:
+        raise EditFailure(exc, tx.rollback()) from exc
     return {"fragments": fragments}
 
 
@@ -387,7 +499,7 @@ def _backup(recovery: Path, name: str, data: bytes | None) -> None:
     if data is None:
         return
     path = recovery / name
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "wb") as handle:
         handle.write(data)
 
@@ -426,17 +538,22 @@ def restore_lines(recovery: Path, home: Path, fragments: list[Path], edits: list
     return lines
 
 
-def retire_group(home: Path, root: Path, recovery: Path, package: str | None, items: list[dict]) -> dict:
+def retire_group(home, root, recovery, files, items, kept):
     """Remove managed entries (``{"scope", "name", "entry"}``) in one transaction (``dedupe --retire-others``): fragments
     and byte-exact backups first, atomic edits, state records dropped, byte-exact rollback on failure."""
     edits = [{"op": "drop", **item} for item in items]
     changes = [{"name": item["name"], "from_scope": item["scope"], "to_scope": None, "new_hash": None} for item in items]
-    result = apply_edits(home, root, recovery, edits, package, changes)
+    result = apply_edits(home, root, recovery, edits, files, changes, kept=kept)
     return {"fragments": result["fragments"], "edits": edits}
 
 
 def apply_plan(plan: dict, ctx: dict, confirm_project: bool) -> dict:
     """Execute a ready MCP move plan; failures roll back and are reported, never raised."""
+    if plan["status"] != "ready" or ext.plan_digest(plan) != plan["plan_digest"]:
+        return {"status": "refused", "written": False, "reason": "invalid-plan"}
+    fresh, ctx = ctx["rebuild"]()
+    if fresh["plan_digest"] != plan["plan_digest"]:
+        return {"status": "refused", "written": False, "reason": "stale-plan"}
     home, root = ctx["home"], ctx["project"]
     if plan["confirmations"] and not confirm_project:
         return {"status": "refused", "reason": "project-content-unconfirmed", "written": False,
@@ -453,11 +570,9 @@ def apply_plan(plan: dict, ctx: dict, confirm_project: bool) -> dict:
         ext.write_private_json(recovery / "relocate.json", {
             "schema_version": ext.SCHEMA_VERSION, "ref": plan["ref"], "source": plan["source"]["path"],
             "target": plan["target"]["path"], "retire_source": plan["retire_source"], "plan_digest": plan["plan_digest"]})
-        result = apply_edits(home, root, recovery, edits, ctx["package"] if plan["retire_source"] else None, state_change)
+        result = apply_edits(home, root, recovery, edits, ctx["files"], state_change)
     except Exception as exc:  # noqa: BLE001 - every failure rolls back the same way
-        return {"status": "rolled-back", "written": False, "reason": type(exc).__name__,
-                "message": _("失败，已回滚：{0}").format(str(exc)),
-                "recovery_dir": ext.display(recovery, home, root) if recovery else None}
+        return failed(exc, recovery, home, root)
     applied: dict[str, Any] = {
         "status": "applied", "written": True, "mode": "copy", "target": plan["target"]["path"],
         "readback": {"ok": True}, "recovery_dir": ext.display(recovery, home, root),

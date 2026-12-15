@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "静态检查原生接口的提供代号、调用和收据读写范围，并核对换代片段与升级动作。",
+    "en": "Check native interface providers, calls, receipt read and write ranges, breaking changes and upgrade steps without loading plugins."
+  },
+  "changes": [
+    {
+      "scope": "suite",
+      "level": "minor",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

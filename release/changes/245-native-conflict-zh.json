@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "Claude 同名内容冲突时，中文提示会说明如何预览和确认替换，以及原内容的去向。",
+    "en": "Explain in Chinese how to preview and confirm replacements for conflicting Claude entries and where the originals go."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

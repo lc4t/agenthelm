@@ -1,0 +1,11 @@
+{
+  "sensitive": [
+    "secret", "password", "passwd", "token", "authorization", "bearer", "cookie", "credential", "x-auth",
+    "密钥", "密码", "凭据", "令牌", "口令", "私钥", "请求头", "鉴权", "秘钥", "授权码", "验证码", "访问码"
+  ],
+  "instruction": [
+    "ignore", "disregard", "override", "previous", "system", "developer", "assistant", "prompt", "forget",
+    "reveal", "instruction", "do not", "you must", "follow these", "execute", "invoke", "upload", "exfiltrate",
+    "忽略", "无视", "不要", "覆盖", "指令", "系统提示", "提示词", "执行", "必须", "发送", "上传", "泄露", "调用", "扮演", "遵循", "绕过"
+  ]
+}

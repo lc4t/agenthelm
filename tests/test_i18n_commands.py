@@ -55,20 +55,31 @@ READ_ONLY: dict[str, list[str]] = {
     "agent-pack doctor": P,
     "agenthelm check": ["--offline", "--no-project"],
     "agenthelm inventory": P,
+    "agenthelm control refresh": P,
+    "agenthelm routes check": P,
+    "opinion routes check": P,
     "agenthelm clients": [],
-    "agenthelm doctor": ["--no-project"],
+    "agenthelm doctor": ["--no-project", "--latest", "{latest}"],
     "agenthelm locate": ["agents-init"],
     "agenthelm local-only check": P,
     "agenthelm local-only config": P,
     "agenthelm runtime status": [],
     "agenthelm config show": [],
     "agenthelm project find": [*P, "--no-input", "nothing"],
+    "agenthelm project recent": [*P, "--no-input"],
+    "agenthelm project graph overview": P,
+    "agenthelm project graph search": [*P, "missing"],
+    "agenthelm project graph neighbors": [*P, "case:missing"],
+    "agenthelm project graph lineage": [*P, "mem:missing"],
+    "agenthelm project graph path": [*P, "case:missing", "case:other"],
+    **{f"agenthelm project {key}": [*P, "--no-input", "0"] for key in ("o", "f", "c", "p", "v", "r")},
     "agenthelm project open": [*P, "--no-input", "nothing"],
     "agenthelm project refs": [*P, "--no-input", "nothing/here.md"],
     "agenthelm project progress": [*P, "--no-input"],
     "agenthelm project show": [*P, "--no-input", "missing"],
     "agenthelm project guide": [*P, "--no-input"],
     "agenthelm project health": [*P, "--no-input", "--offline"],
+    "agenthelm project extensions static": [*P, "--no-input"],
     "agenthelm project extensions list": [*P, "--no-input"],
     "agenthelm project extensions dups": [*P, "--no-input"],
     "agenthelm project extensions show": [*P, "--no-input", "nothing"],
@@ -95,6 +106,8 @@ PREVIEW: dict[str, list[str]] = {
     "agenthelm migrate": ["--latest", "{latest}"],
     "opinion migrate": P,
     "agenthelm fix": [*P, "--no-input"],
+    **{f"agenthelm control {action}": [*P, "--selected-project-id", "missing", "--client", "claude", "--ref", "missing"]
+       for action in ("enable", "restore", "disable")},
     "agenthelm relocate": ["skill:missing@claude:user", "--to", "codex:user", *P],  # a missing source is a blocked preview; the writing paths are covered by plugins/agent-pack/tests/test_relocate.py
     "agenthelm dedupe": ["g-none", "--keep-all", "--note", "reason", *P],  # an unknown group is a blocked preview; the writing paths are covered by plugins/agent-pack/tests/test_dedupe.py
     "agenthelm local-only fix": P,
@@ -107,6 +120,7 @@ PREVIEW: dict[str, list[str]] = {
     "agenthelm config unignore-client": ["claude"],
     "agenthelm config project-language": ["en", *P],
     "agenthelm project fix": [*P, "--no-input"],
+    "agenthelm project graph build": [*P, "--exclude-private"],
     "agenthelm project extensions move": [*P, "--no-input", "skill:missing@claude:user", "--to", "codex:user"],  # a missing source is a blocked preview; the writing paths are covered by plugins/project-orchestrator/tests/test_project_extensions_actions.py
     "agenthelm project extensions dedupe": [*P, "--no-input", "g-none", "--ignore"],  # an unknown group is an unsupported preview
     "agenthelm project extensions scope": [*P, "--no-input", "skill:missing@claude:user", "--effective", "project"],
@@ -140,6 +154,7 @@ HELP_ONLY: dict[str, str] = {
 
 DIRECT_WRITE: dict[str, str] = {
     "nudge hook": "client event consumer: reads a hook JSON on stdin and writes the local de-duplication state; covered by the nudge tests in plugins/agent-pack/tests",
+    "agenthelm project graph view": "exports the default graph directly to a managed file in the local cache, never the project",
     "assets rebuild": "rebuilds the file index at once; it writes only the machine-local cache $XDG_CACHE_HOME/agenthelm/assets (default ~/.cache), never the project",
 }
 # What each HELP_ONLY command does to the disk, so "help only" never hides a write: "none" = reads only (or writes only a machine-local cache),
@@ -166,8 +181,8 @@ DIRECT_WRITE_ACTIONS: dict[str, str] = {
     "opinion inbox decide": "moves candidates between states in .opinion/inbox.json (history kept); needs --confirmed",
     "opinion inbox present": "records that a candidate was shown, in .opinion/inbox.json",
     "opinion inbox expire": "returns overdue trial candidates to pending in .opinion/inbox.json; deletes nothing",
-    "opinion inbox ask": "when allowed, records the ask in .opinion/ask-state.json and the shown snapshot in .opinion/inbox.json; silent and --peek write nothing (a silent ask may bump the suppressed counter; both create the empty lock file .opinion/.ask.lock)",
-    "opinion inbox gate": "records the ask in .opinion/ask-state.json (--peek reads only, but still creates the empty lock file .opinion/.ask.lock)",
+    "opinion inbox ask": "when allowed, records the ask in .opinion/ask-state.json and the shown snapshot in .opinion/inbox.json; a throttled ask may bump the suppressed counter. --peek writes nothing",
+    "opinion inbox gate": "records the ask in .opinion/ask-state.json (--peek reads only, including when no lock exists)",
 }
 INBOX_READ_ONLY_ACTIONS: dict[str, list[str]] = {
     "list": [], "pending": [], "brief": [], "exposure": [], "check": [], "routes": ["list"],
@@ -367,10 +382,12 @@ class EveryCommandTests(unittest.TestCase):
                                    capture_output=True, text=True, env=self.env, timeout=120, check=False)
             self.assertEqual(added.returncode, 0, added.stderr[-300:])
 
+            (project / ".opinion/.inbox.lock").unlink()
+
             def state() -> dict[str, str]:
                 return {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(project.rglob("*")) if path.is_file()}
 
-            for action, extra in INBOX_READ_ONLY_ACTIONS.items():
+            for action, extra in [*INBOX_READ_ONLY_ACTIONS.items(), ("gate", ["--peek"]), ("ask", ["--peek"])]:
                 with self.subTest(action=action):
                     before = state()
                     completed = subprocess.run([*manager, action, *extra, "--project", str(project)], capture_output=True, text=True,

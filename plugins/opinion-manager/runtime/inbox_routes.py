@@ -1,7 +1,7 @@
 """路由规则（opinion 规则指定「某类任务使用某个 skill」）的只读清单与机械检查。
 
 清单来源：收件箱候选，以及 OPINION.md 自定义规则小节里本工具自己渲染的行（行末 ``[route …]`` 标记）。认不出的行标「未结构化」，
-从不猜测。机械检查只比较标记里的字段与字节数，只警告、不阻断，也不检查 skill 是否存在（那需要 agenthelm inventory，属于下一版）。
+从不猜测。机械检查只比较标记里的字段与字节数，只警告、不阻断，目标存在性由独立的 routes check 检查。
 """
 
 from __future__ import annotations
@@ -32,11 +32,13 @@ def route_fields(route: dict[str, Any]) -> dict[str, Any]:
     return {"skill": route["skill"], "when": route["when"], "final": bool(route.get("final")), "on": route.get("on") or ""}
 
 
-def custom_entries(root: Path) -> list[dict[str, Any]]:
+def custom_entries(root: Path, *, strict: bool = False) -> list[dict[str, Any]]:
     path = root / "OPINION.md"
     try:
         content = versioned.read_text(path) if path.exists() else ""
     except (OSError, versioned.OpinionVersionError, UnicodeDecodeError):
+        if strict:
+            raise
         return []
     found = []
     for number, line in custom_section_lines(content):
@@ -53,9 +55,9 @@ def custom_entries(root: Path) -> list[dict[str, Any]]:
     return found
 
 
-def collect(root: Path, data: dict[str, Any], language: str) -> list[dict[str, Any]]:
+def collect(root: Path, data: dict[str, Any], language: str, *, strict: bool = False) -> list[dict[str, Any]]:
     """候选在前（按创建时间），OPINION.md 的行在后（按行号）。已转正并写入的候选以 OPINION.md 的行为准，不重复计数。"""
-    custom = custom_entries(root)
+    custom = custom_entries(root, strict=strict)
     written = {(item.get("title"), item.get("skill")) for item in custom if item["structure"] == "route"}
     entries = []
     for candidate in sorted(data["candidates"].values(), key=lambda item: (item["created_at"], item["id"])):

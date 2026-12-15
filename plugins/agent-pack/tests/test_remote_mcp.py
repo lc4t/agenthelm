@@ -269,7 +269,7 @@ class RemoteMcpTests(unittest.TestCase):
         with mock.patch.object(agenthelm, "run_check", side_effect=agenthelm.CheckError("offline")), contextlib.redirect_stdout(out):
             self.assertEqual(agenthelm.hook(env, self.project, "text"), 0)
         self.assertIn("MCP / Skill", out.getvalue())
-        self.assertIn("doctor --client", out.getvalue())
+        self.assertIn(f"{agenthelm.CLI} check --client codex", out.getvalue())
         with mock.patch.dict(os.environ, {"EXAMPLE_MCP_TOKEN": self.secret}):
             core.sync_project(self.project, "codex", home=self.home, apply=True)
             self.assertEqual(agenthelm.capability_findings(env, self.project), [])

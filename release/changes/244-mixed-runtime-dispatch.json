@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "命令行和项目维护在安装、更新或切换前检查实际加载的运行时模块。遇到混装请保留记录，使用可信完整包重新预览。",
+    "en": "Check the loaded runtime module before installing, updating or switching from the CLI or project maintenance. Preserve receipts and preview again from a complete trusted package if copies are mixed."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    },
+    {
+      "scope": "project-orchestrator",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    },
+    {
+      "scope": "suite",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

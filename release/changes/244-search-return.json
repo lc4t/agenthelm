@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "回到首页或再次进入查找页后，序号仍校验原列表，防止误操作其他终端刚替换的结果。",
+    "en": "Keep checking the displayed search batch after returning home or reopening Find to avoid acting on another terminal’s replacement list."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

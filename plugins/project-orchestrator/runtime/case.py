@@ -168,7 +168,7 @@ class Project:
         self.root = root.expanduser().resolve()
         profile_path = self.root / PROFILE
         try:
-            profile = json.loads(profile_path.read_text(encoding="utf-8"))
+            profile = private_paths.read_config(profile_path)
         except FileNotFoundError as exc:
             raise CaseError(_("缺少 Project Profile：{0}").format(PROFILE), "profile-missing") from exc
         except (OSError, ValueError) as exc:

@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "新增按项目和客户端筛选的离线静态清单，区分同名来源、共享文件与跨端 Skill 差异。修复项目内 Skill 根软链导致的漏报和 doctor 过期误报。",
+    "en": "Add an offline inventory by project and client, distinguishing same-name sources, shared files and cross-client Skill differences. Fix missed in-project Skill root symlinks and false stale reports in doctor."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "minor",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "advisory",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

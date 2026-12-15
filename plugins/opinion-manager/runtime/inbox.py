@@ -14,15 +14,17 @@ import difflib
 import fcntl
 import hashlib
 import json
+import math
 import os
 import re
 import shlex
 import subprocess
 import tempfile
 from argparse import Namespace
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 import inbox_text as words
 import inbox_relations
@@ -162,10 +164,16 @@ class Locked:
     def __enter__(self) -> dict[str, Any]:
         directory = store_path(self.root).parent
         directory.mkdir(parents=True, exist_ok=True)
-        self.guard = (directory / ".inbox.lock").open("a")
-        fcntl.flock(self.guard, fcntl.LOCK_EX)
-        self.data = load(self.root)
-        return self.data
+        path = directory / ".inbox.lock"
+        if path.is_symlink():
+            fail("err_symlink", path=path)
+        self.guard = path.open("a")
+        try:
+            fcntl.flock(self.guard, fcntl.LOCK_EX)
+            return load(self.root)
+        except BaseException:
+            self.guard.close()  # __exit__ is not called if __enter__ fails
+            raise
 
     def __exit__(self, *_: object) -> None:
         fcntl.flock(self.guard, fcntl.LOCK_UN)
@@ -430,7 +438,10 @@ def decide(root: Path, args: argparse.Namespace) -> dict[str, Any]:
     if args.to == "formal":
         result["reminder"] = say("formal_reminder")
         result["in_opinion"] = False
-        result["next_step"] = say("formal_next", command=adopt_command(root, list(args.ids)))
+        ids = list(dict.fromkeys(args.ids))
+        reopen = shlex.join(["python3", str(RUNTIME), "inbox", "decide", *ids, "--project", str(root),
+                             "--to", "pending", "--confirmed", "--lang", LANGUAGE])
+        result["next_step"] = say("formal_next", reopen=reopen, command=adopt_command(root, ids))
     return result
 
 
@@ -459,7 +470,7 @@ def raw(path: Path) -> bytes | None:
     return path.read_bytes() if path.exists() else None
 
 
-def restore(path: Path, content: bytes | None) -> None:
+def restore(path: Path, content: bytes | None, *, mode: int = 0o644) -> None:
     if content is None:
         path.unlink(missing_ok=True)
         return
@@ -469,7 +480,7 @@ def restore(path: Path, content: bytes | None) -> None:
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
-        os.chmod(name, 0o644)
+        os.chmod(name, mode)
         os.replace(name, path)
     finally:
         Path(name).unlink(missing_ok=True)
@@ -544,7 +555,8 @@ def adopt_preview(root: Path, ids: list[str], plan: dict[str, Any]) -> dict[str,
             "shown": {item["id"]: match for item, match in zip(plan["items"], matches)},
             "shown_matches": bool(matches) and all(matches) and not composed["blocked"] and not conflicts,
             **{key: composed[key] for key in ("untranslated", "warnings") if key in composed},
-            "next_step": say("adopt_next", command=adopt_command(root, ids, plan["fingerprint"]))}
+            "next_step": say("adopt_blocked") if composed["blocked"] else
+                         say("adopt_next", command=adopt_command(root, ids, plan["fingerprint"]))}
 
 
 def is_pure_append(root: Path, plan: dict[str, Any], added: list[str]) -> bool:
@@ -623,8 +635,8 @@ def shown_rollback(root: Path, ids: list[str], previous: dict[str, Any]) -> dict
     prefix = f"python3 {shlex.quote(str(RUNTIME))}"
     profile = shlex.quote(str(previous["path"]))
     project = shlex.quote(str(root))
-    return {"preview": f"{prefix} compose --project {project} --profile {profile}",
-            "apply": f"{prefix} compose --project {project} --profile {profile} --apply --confirm <confirmation_sha256 of the preview>",
+    return {"preview": f"{prefix} compose --project {project} --profile {profile} --output json",
+            "apply": f"{prefix} compose --project {project} --profile {profile} --output json --apply --confirm <confirmation_sha256 of the preview>",
             "candidates": f"{prefix} inbox decide {' '.join(shlex.quote(item) for item in ids)} --project {project} --to pending --confirmed"}
 
 
@@ -705,6 +717,24 @@ def read_ask_state(path: Path) -> dict[str, Any]:
     state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"schema_version": 1, "last_allowed_at": None, "sessions": {}}
     if not isinstance(state, dict) or not isinstance(state.get("sessions"), dict):
         fail("err_format", path=path)
+
+    def valid_count(value: Any) -> bool:
+        return type(value) is int and value >= 0
+
+    if state.get("last_allowed_at") is not None:
+        try:
+            parse_stamp(state["last_allowed_at"])
+        except (TypeError, ValueError):
+            fail("err_format", path=path)
+    for entry in state["sessions"].values():
+        if not isinstance(entry, dict) or not valid_count(entry.get("count")) or not isinstance(entry.get("last_at", ""), str):
+            fail("err_format", path=path)
+    if "suppressed" in state:
+        muted = state["suppressed"]
+        if (not isinstance(muted, dict) or not valid_count(muted.get("count"))
+                or not isinstance(muted.get("reasons", {}), dict)
+                or not all(valid_count(n) for n in muted.get("reasons", {}).values())):
+            fail("err_format", path=path)
     return state
 
 
@@ -740,7 +770,7 @@ def record_ask(state: dict[str, Any], session: str | None, count: int, moment: d
 
 
 def check_ask_options(root: Path, cooldown: float, limit: int) -> None:
-    if cooldown < 0:
+    if not math.isfinite(cooldown) or cooldown < 0:
         fail("err_cooldown")
     if limit < 1:
         fail("err_max_per_session")
@@ -749,19 +779,45 @@ def check_ask_options(root: Path, cooldown: float, limit: int) -> None:
             fail("err_symlink", path=item)
 
 
+@contextmanager
+def ask_guard(root: Path, peek: bool) -> Iterator[None]:
+    """Writers serialize both replacements. Readers never create a lock or wait for a writer."""
+    path = root / ".opinion" / ".ask.lock"
+    if path.is_symlink():
+        fail("err_symlink", path=path)
+    if not peek:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a") as guard:
+            fcntl.flock(guard, fcntl.LOCK_EX)
+            yield
+        return
+    try:
+        guard = path.open("rb")
+    except FileNotFoundError:
+        guard = None
+    if guard is None:
+        # The first writer creates a persistent lock before changing either file.
+        yield
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            return
+        fail("err_ask_busy")
+    with guard:
+        try:
+            fcntl.flock(guard, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            fail("err_ask_busy")
+        yield
+
+
 def gate(root: Path, args: argparse.Namespace) -> dict[str, Any]:
     """询问节流（只记账，不决定要不要问）：同项目 cooldown 小时内最多放行一次，同会话最多 max-per-session 次。
     状态在 .opinion/ask-state.json；--peek 只读。放行且没有 --peek 时才记一次。"""
     cooldown, limit = args.cooldown_hours, args.max_per_session
     check_ask_options(root, cooldown, limit)
     moment = now()
-    guard_dir = root / ".opinion"
-    if not args.peek:
-        guard_dir.mkdir(parents=True, exist_ok=True)
-    guard = (guard_dir / ".ask.lock").open("a") if guard_dir.is_dir() else None
-    try:
-        if guard:
-            fcntl.flock(guard, fcntl.LOCK_EX)
+    with ask_guard(root, args.peek):
         path = root / ASK_STATE
         state = read_ask_state(path)
         repaired = clamp_future(state, moment)
@@ -772,10 +828,6 @@ def gate(root: Path, args: argparse.Namespace) -> dict[str, Any]:
             record_ask(state, args.session, count, moment)
         if (recorded or repaired) and not args.peek:
             write_json(path, state)
-    finally:
-        if guard:
-            fcntl.flock(guard, fcntl.LOCK_UN)
-            guard.close()
     next_allowed = stamp(start + timedelta(hours=cooldown)) if reason == "cooldown" and start else None
     return {"ok": True, "status": "written" if recorded else "read-only", "allowed": allowed, "reason": reason, "peek": bool(args.peek),
             "recorded": recorded, "cooldown_hours": cooldown, "max_per_session": limit, "session": args.session or "",
@@ -810,10 +862,7 @@ def ask(root: Path, args: argparse.Namespace) -> dict[str, Any]:
 
     if not store_path(root).exists():
         return silent("nothing")
-    guard_dir = root / ".opinion"
-    guard = (guard_dir / ".ask.lock").open("a")
-    try:
-        fcntl.flock(guard, fcntl.LOCK_EX)
+    with ask_guard(root, peek):
         path = root / ASK_STATE
         state = read_ask_state(path)
         clamp_future(state, moment)
@@ -826,8 +875,12 @@ def ask(root: Path, args: argparse.Namespace) -> dict[str, Any]:
                 muted.setdefault("reasons", {})[reason] = int(muted["reasons"].get(reason, 0)) + 1
                 write_json(path, state)
             return silent(reason, start)
-        with Locked(root) as data:
-            items = askable(data, session) if not initiated else select(data, ["pending"], None, False)
+        # Single-file inbox writers use os.replace. Only ask spans both files.
+        with (nullcontext(load(root)) if peek else Locked(root)) as data:
+            try:
+                items = askable(data, session) if not initiated else select(data, ["pending"], None, False)
+            except (KeyError, TypeError):
+                fail("err_format", path=root / STORE)
             if not items:
                 return silent("nothing")
             if peek:
@@ -835,8 +888,8 @@ def ask(root: Path, args: argparse.Namespace) -> dict[str, Any]:
                         "count": len(items), "ids": [item["id"] for item in items], "message": say("ask_peek_ok")}
             if not initiated:
                 record_ask(state, session, count, moment)
-                write_json(path, state)
             if digest:
+                write_json(path, state)
                 return {"ok": True, "status": "written", "allowed": True, "reason": "ok", "recorded": True, "digest": True,
                         "count": len(items), "ids": [item["id"] for item in items], "line": say("ask_digest_line", count=len(items)),
                         "message": say("ask_digest_ok")}
@@ -845,11 +898,17 @@ def ask(root: Path, args: argparse.Namespace) -> dict[str, Any]:
                 item["presented"] += 1
                 item["presented_at"] = stamp(moment)
                 item["shown"] = shown_snapshot(item, language, moment)
-            save(root, data)
             pool = inbox_relations.targets(root, data)
-    finally:
-        fcntl.flock(guard, fcntl.LOCK_UN)
-        guard.close()
+            if not initiated:
+                previous = raw(path)
+                write_json(path, state)
+            try:
+                save(root, data)
+            except OSError:
+                # Do not spend the ask when the second atomic replacement fails.
+                if not initiated:
+                    restore(path, previous, mode=0o600)
+                raise
     return {"ok": True, "status": "written", "allowed": True, "reason": "ok", "recorded": not initiated, "presented": [item["id"] for item in items],
             "candidates": [with_relations(item, pool) for item in items], "message": say("ask_ok")}
 
@@ -864,6 +923,7 @@ def expire(root: Path, args: argparse.Namespace) -> dict[str, Any]:
         for candidate in data["candidates"].values():
             if candidate["status"] == "trial" and days_since(candidate["trial_since"], moment) >= args.days:
                 candidate["status"] = "pending"
+                candidate.pop("shown", None)  # keep presentation counts, require a fresh decision after expiry
                 candidate["trial_since"] = None
                 candidate["updated_at"] = stamp(moment)
                 candidate["history"].append({"at": stamp(moment), "to": "pending", "note": f"trial-expired:{args.days}d"})
@@ -988,7 +1048,7 @@ def brief(root: Path, args: argparse.Namespace) -> dict[str, Any]:
     mode = getattr(args, "mode", None) or "ask"
     cooldown = getattr(args, "cooldown_hours", 24)
     limit = getattr(args, "max_per_session", 1)
-    if cooldown < 0:
+    if not math.isfinite(cooldown) or cooldown < 0:
         fail("err_cooldown")
     if limit < 1:
         fail("err_max_per_session")
@@ -1024,7 +1084,7 @@ def routes(root: Path, args: argparse.Namespace) -> dict[str, Any] | str:
 
 
 def add_command(subparsers: Any) -> None:
-    parser = subparsers.add_parser("inbox", help="Project-private candidate inbox: stash, decide and summarize pending items; only adopt --apply writes OPINION.md, through the full preview and fingerprint")
+    parser = subparsers.add_parser("inbox", help="Project-private candidate inbox: stash, decide and summarize pending items; only adopt --apply writes OPINION.md after verification")
     parser.add_argument("action", choices=("add", "list", "decide", "adopt", "present", "expire", "pending", "brief", "exposure", "check", "revise", "gate", "routes", "ask"))
     parser.add_argument("ids", nargs="*", help="candidate ids for decide / adopt / present")
     parser.add_argument("--project", type=Path, required=True)
@@ -1050,7 +1110,7 @@ def add_command(subparsers: Any) -> None:
     parser.add_argument("--to", choices=DECIDABLE)
     parser.add_argument("--confirmed", action="store_true", help="the user has seen the full candidate and stated a decision explicitly")
     parser.add_argument("--note")
-    parser.add_argument("--apply", action="store_true", help="adopt: write OPINION.md and the lock (needs --confirm); without it adopt only previews")
+    parser.add_argument("--apply", action="store_true", help="adopt: write OPINION.md and the lock (needs --confirm or --shown); without it adopt only previews")
     parser.add_argument("--confirm", help="adopt: the confirmation_sha256 of the preview the user has reviewed")
     parser.add_argument("--shown", action="store_true", help="adopt: with --apply and without --confirm, the user has seen and approved the candidate text; the tool writes in one step only if the shown snapshots match, nothing conflicts or is blocked and the result is a pure append, otherwise it writes nothing and returns needs-confirmation with the reasons")
     parser.add_argument("--days", type=int, help="expire: revert trials older than this many days to pending")

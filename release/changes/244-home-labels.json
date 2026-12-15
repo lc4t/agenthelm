@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "静态首页无法核实资料边界时使用通用标题，子菜单沿用脱敏后的名称，避免显示受限编号。",
+    "en": "Use a generic home title when static checks cannot verify visibility. Reuse the redacted name in submenus to keep restricted IDs private."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "Claude 原生同步工具拒绝未声明的参数。摘要请传 expectPlan，误填 expect_plan 或 plan_digest 会停止写入。核实项目身份后，明确授权重装缺失的旧版未决目标无需摘要，同批有冲突替换仍须确认。",
+    "en": "Claude native sync tools reject undeclared arguments. Pass the digest as expectPlan. Using expect_plan or plan_digest blocks writes. After identity review, authorized reinstalls of missing unverified legacy targets need no digest unless the batch also replaces a conflict."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

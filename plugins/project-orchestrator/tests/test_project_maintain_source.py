@@ -24,6 +24,33 @@ LATEST = {"schema": 1, "marketplace": "agenthelm", "released_at": "2026-10-21", 
 
 
 class RuntimeStepSourceTests(unittest.TestCase):
+    def test_release_acquisition_does_not_pin_a_stale_switcher(self) -> None:
+        import agenthelm_runtime as runtime
+
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary).resolve()
+            env = agenthelm.Env(home=home, variables={})
+            provider = SimpleNamespace(host=agenthelm, offline=False)
+            step = project_maintain._step("update-runtime", "fixture", payload={"from_release": True})
+
+            def acquire(*args):
+                runtime.INTERFACE_PROVIDES = ()
+                return home
+
+            with mock.patch.object(agenthelm, "current_env", return_value=env), \
+                    mock.patch.object(agenthelm, "load_latest", return_value=(LATEST, "local")), \
+                    mock.patch.object(agenthelm, "release_source", side_effect=acquire) as acquire_release, \
+                    mock.patch.object(runtime, "INTERFACE_PROVIDES", runtime.INTERFACE_PROVIDES):
+                with self.assertRaisesRegex(runtime.RuntimeInstallError, "agent-pack.runtime-use"):
+                    project_maintain._apply_step(provider, step, {})
+                acquire_release.assert_called_once()
+                self.assertFalse(list(home.iterdir()))
+
+    def test_missing_host_guard_never_falls_back_to_an_adjacent_file(self) -> None:
+        host = SimpleNamespace(__file__=agenthelm.__file__)
+        with self.assertRaises(project_maintain.EntryError):
+            project_maintain.runtime_module(host)
+
     def test_the_update_runtime_preview_names_the_source_and_ignores_another_sources_cache(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary).resolve()

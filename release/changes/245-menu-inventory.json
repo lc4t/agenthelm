@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "普通目录可离线盘点多个项目，按项目 ID 刷新选择，核对分层证据并预览、停用或恢复 Claude 项目扩展。",
+    "en": "Inspect multiple directories offline, refresh by project ID, review evidence and preview, disable or restore Claude project extensions."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "minor",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "off",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

@@ -1,6 +1,6 @@
 """技能与 MCP 的只读清单：取数（子进程调用 ``agenthelm inventory``）、重复归类、机械体检与文字渲染。
 
-- 不 import agent-pack：只用参数列表（不经 shell）运行 ``agenthelm inventory --output json`` 并解析 JSON。
+- 在宿主内直接读取 inventory，不发起客户端探测。旧宿主用参数列表（不经 shell）运行 ``agenthelm inventory --output json`` 并解析 JSON。
   找不到命令、命令失败、输出不是 JSON、``schema_version`` 主版本未知时一律降级为「不可用」并写明原因，不猜测。
 - 全程只读、不联网。MCP 条目只取白名单字段（名字、客户端、作用域、存储、传输、指纹前缀、变量名、url 主机名）；
   命令行参数、url 全文、环境变量值、headers 从不进入任何输出。
@@ -19,7 +19,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-from wf import S, display_width, term_width
+from terminal_render import S, display_width, term_width
 from i18n_orchestrator import _, N_  # noqa: E402
 
 SUPPORTED_SCHEMA_MAJOR = 1
@@ -96,6 +96,14 @@ def inventory_argv(command: list[str], root: Path | None, include_description: b
 
 def load(host: Any, root: Path | None, *, include_description: bool = False) -> dict:
     """运行一次 inventory；返回 {state, reason, inventory}。不抛错：不可用本身就是结果。"""
+    if host is not None and hasattr(host, "resolve_plugin"):
+        # Same v1 projection as inventory --client all, without opt-in client probes.
+        try:
+            import agent_pack_inventory
+            return validate(agent_pack_inventory.observe(host.current_env().home, root, ["all"],
+                                                         include_description=include_description))
+        except (ImportError, OSError, ValueError, TypeError, RuntimeError, AttributeError):
+            return unavailable(_("无法读取项目或配置，请检查所选目录后刷新。"))
     command = agenthelm_command(host)
     if command is None:
         return unavailable(_("未找到 agent-pack 的 inventory：没有可运行的 agenthelm 命令"))
@@ -999,3 +1007,16 @@ class ExtensionsMixin:
         if result["state"] != "available":
             return self.extensions_state()
         return {**self.extensions_state(), **check(result["analysis"]["norm"], include_description)}
+
+
+class StaticListing(ExtensionsMixin):
+    """Keep the list filters and v1 result shape for a directory without a Profile."""
+    simulated = False
+    entry_api = 1
+
+    def __init__(self, report):
+        self.report = report
+        self.name = report["projects"][0]["label"] or "-"
+
+    def _ext_load(self, include_description):
+        return validate(self.report)

@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -445,15 +446,36 @@ class AdoptTests(InboxBase):
         self.assertFalse((self.root / ".opinion" / "profiles").exists())
         self.assertEqual(set(self.statuses().values()), {"pending"})
 
-    def test_decide_formal_says_it_is_not_in_opinion_yet_and_names_adopt(self) -> None:
-        (first,) = self.two()[:1]
-        result = self.run_action("decide", first, to="formal", confirmed=True, lang="en")
-        self.assertFalse(result["in_opinion"])
-        self.assertFalse(result["writes_stable_rules"])
-        self.assertIn("inbox adopt", result["next_step"])
-        self.assertIn(first, result["next_step"])
-        self.assertIn("not in OPINION.md", result["reminder"])
-        self.assertIn("尚未写入", self.run_action("decide", first, to="trial", confirmed=True, lang="zh")["reminder"] + inbox_text.MESSAGES["formal_next"]["zh"])
+    def test_formal_next_steps_reopen_preview_and_write_only_after_confirmation(self) -> None:
+        def commands(result):
+            return [shlex.split(line) for line in result["next_step"].splitlines() if line.startswith("python3 ")]
+
+        def execute(command):
+            self.assertEqual(command[:2], ["python3", str(SCRIPT)])
+            done = subprocess.run([sys.executable, *command[1:]], capture_output=True, text=True, timeout=10)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            return json.loads(done.stdout)
+
+        for language in ("en", "zh"):
+            self.root = Path(self.directory.name).resolve() / f"project's folder {language}"
+            self.root.mkdir()
+            ids = self.two()
+            result = self.run_action("decide", *ids, to="formal", confirmed=True, lang=language)
+            self.assertFalse(result["in_opinion"])
+            self.assertFalse(result["writes_stable_rules"])
+            self.assertEqual(set(self.statuses().values()), {"formal"})
+            reopen, preview = commands(result)
+            self.assertIn("--confirmed", reopen)
+            self.assertNotIn("--apply", preview)
+            self.assertEqual(execute(reopen)["changed"], list(ids))
+            draft = execute(preview)
+            self.assertEqual(set(self.statuses().values()), {"pending"})
+            self.assertFalse((self.root / "OPINION.md").exists())
+            apply, = commands(draft)
+            self.assertIn(draft["confirmation_sha256"], apply)
+            self.assertTrue(execute(apply)["verified"])
+            self.assertEqual((self.root / "OPINION.md").read_text(encoding="utf-8"), draft["content"])
+            self.assertEqual(set(self.statuses().values()), {"formal"})
 
     def test_english_cli_output_has_no_chinese_outside_the_user_content(self) -> None:
         arguments = ("--project", str(self.root), "--lang", "en")

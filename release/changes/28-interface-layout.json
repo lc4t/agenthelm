@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "防止独立插件清单遮蔽套件内缺失的接口，复验旧服务对确认参数的处理。",
+    "en": "Prevent a standalone manifest from hiding missing suite interfaces and replay legacy service confirmation handling."
+  },
+  "changes": [
+    {
+      "scope": "suite",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

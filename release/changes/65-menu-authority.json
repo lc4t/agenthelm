@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "写入前复验事项权限类型和工具依赖，流程预检区分静态来源和会话状态，步骤与私密确认遵守项目写保护。",
+    "en": "Revalidate item write permissions and tool dependencies before writing, distinguish static evidence in SOP preflight and respect project ownership for steps and private confirmations."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

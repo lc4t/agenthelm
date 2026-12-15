@@ -12,12 +12,16 @@ import time
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
+
+import asset_policy
+import assets
 import private_paths  # noqa: E402
 from i18n_orchestrator import _  # noqa: E402
 
 
 PROJECT_PROFILE = Path(".agents") / "moe.sakanano.agent-pack" / "project.json"
 DEFAULT_ROOT = "memory"
+DEFAULT_SUMMARY = ".agent-doc/chat-summary.md"
 TYPES = ("reference", "project", "assumption", "conflict")
 STATUSES = ("active", "retired")
 SCALARS = ("schema_version", "id", "type", "status", "description", "created", "verified_at", "review_after", "supersedes", "promoted_to")
@@ -64,10 +68,7 @@ def parse_date(value: str, label: str) -> date:
 
 
 def read_json(path: Path) -> dict[str, Any]:
-    value = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(value, dict):
-        fail(_("JSON 根节点必须是对象：{0}").format(path.name))
-    return value
+    return private_paths.read_config(path)
 
 
 def settings(args: argparse.Namespace) -> tuple[Path, Path, dict[str, Any]]:
@@ -130,10 +131,12 @@ def render_entry(meta: dict[str, Any], body: str) -> str:
     return "\n".join(lines) + "\n" + body
 
 
-def load_entries(root: Path) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+def load_entries(root: Path, boundary: CheckBoundary | None = None) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
     entries: list[dict[str, Any]] = []
     problems: list[dict[str, str]] = []
     for path in sorted(root.glob("MEM-*.md")) if root.is_dir() else []:
+        if boundary and not boundary.may_open(path.relative_to(boundary.project).as_posix()):
+            continue
         try:
             meta, body = parse_entry(path.read_text(encoding="utf-8"))
         except (EntryError, json.JSONDecodeError, UnicodeDecodeError) as exc:
@@ -219,13 +222,72 @@ def check_entry(project: Path, entry: dict[str, Any], policy: dict[str, Any]) ->
     return found
 
 
-def startup_size(project: Path, names: list[str], index_bytes: int) -> tuple[list[dict[str, Any]], int]:
-    """The startup layer's size: each listed file (a missing one counts 0) plus the generated memory index."""
+def check_path(name: str) -> str:
+    """Validate lexically before touching any component, including ancestors of a link."""
+    if (not isinstance(name, str) or not name.isprintable() or "\\" in name or name != name.strip()
+            or ".." in Path(name).parts or not private_paths.clean(name)):
+        fail(_("记忆检查路径无效"))
+    return Path(name).as_posix()
+
+
+class CheckBoundary(private_paths.IndexBoundary):
+    """Use the ledger's deny policy without building an inventory or changing indexing preferences."""
+
+    def __init__(self, project: Path, profile: dict):
+        super().__init__(profile)
+        self.project = project
+        self.metadata_only: set[str] = set()
+        work = profile.get("work") or {}
+        case = work.get("case") or {}
+        self.case_root = private_paths.index_key(check_path(case.get("root") or "cases"))
+        state = case.get("state") or {}
+        if index := private_paths.clean(state.get("index")):
+            self.deny(index)
+
+    def blocked(self, rel: str) -> bool:
+        path = Path(rel)
+        return (self.blocks(rel) or path.suffix.lower() == ".icloud"
+                or assets._unsafe_path(self.project, rel))
+
+    def restricted_document(self, rel: str) -> bool:
+        path = Path(rel)
+        return (assets.DENY_NAME_RE.search(path.name) is not None or path.suffix.lower() in assets.DENY_EXT
+                or self.blocked(rel))
+
+    def may_open(self, rel: str) -> bool:
+        return private_paths.index_key(rel) not in self.metadata_only and not self.blocked(rel)
+
+
+def startup_size(boundary: CheckBoundary, names: list[str], index_bytes: int | None) -> tuple[list[dict], int, bool]:
+    """Count only permitted files. A project provider never contributes a generated index."""
     files = []
+    skipped = False
+    seen = set()
+    measured = set()
     for name in names:
-        path = confined(project, name)
-        files.append({"path": name, "bytes": path.stat().st_size if path.is_file() else 0, "missing": not path.is_file()})
-    return files, sum(item["bytes"] for item in files) + index_bytes
+        rel = check_path(name)
+        if rel in seen:
+            continue
+        seen.add(rel)
+        if boundary.restricted_document(rel):
+            skipped = True
+            continue
+        path = boundary.project / rel
+        try:
+            info = path.lstat()
+            if assets._unsafe_entry(info) or not path.is_file():
+                skipped = True
+                continue
+        except FileNotFoundError:
+            files.append({"path": rel, "bytes": 0, "missing": True})
+        except OSError:
+            skipped = True
+        else:
+            identity = (info.st_dev, info.st_ino)
+            if identity not in measured:
+                measured.add(identity)
+                files.append({"path": rel, "bytes": info.st_size, "missing": False})
+    return files, sum(item["bytes"] for item in files) + (index_bytes or 0), skipped
 
 
 def split_sections(data: bytes) -> list[dict[str, Any]]:
@@ -290,35 +352,46 @@ def longest_shared_run(own: list[str], other: list[str]) -> int:
     return best
 
 
-def scan_corpus(project: Path, skip: set[str], private: list[str]) -> tuple[list[tuple[str, list[str]]], str | None]:
-    """Markdown files that could already hold a section's text: read-only, bounded, never inside a private path.
-
-    The second value says why the corpus may be incomplete: "files" and "time" end the scan at that limit; "file-bytes" means the
-    scan finished but skipped a file larger than SCAN_FILE_BYTES. When the scan was ended early that reason wins; None means complete.
-    """
+def scan_corpus(project: Path, skip: set[str], boundary: CheckBoundary) -> tuple[list[tuple[str, list[str]]], str | None]:
+    """Prune before listing. Indexing choices do not authorize reading restricted bodies."""
     deadline = time.monotonic() + SCAN_SECONDS
     corpus: list[tuple[str, list[str]]] = []
     skipped_large = False
-    for directory in SCAN_DIRS:
-        base = project / directory
-        if not base.is_dir() or base.is_symlink():
+    inspected = 0
+    stack = list(reversed(SCAN_DIRS))
+    while stack:
+        rel = stack.pop()
+        if time.monotonic() > deadline:
+            return corpus, "time"
+        key = private_paths.index_key(rel)
+        if key in skip or key in boundary.metadata_only or boundary.restricted_document(rel):
             continue
-        for path in sorted(base.rglob("*.md")):
-            relative = path.relative_to(project).as_posix()
-            if relative in skip or path.is_symlink() or not path.is_file() or private_paths.is_private(project, relative, private) \
-                    or any(part.is_symlink() for part in path.parents if base in (part, *part.parents)):
-                continue
-            if len(corpus) >= SCAN_FILES:
-                return corpus, "files"
-            if time.monotonic() > deadline:
-                return corpus, "time"
-            try:
-                if path.stat().st_size > SCAN_FILE_BYTES:
-                    skipped_large = True
+        path = project / rel
+        try:
+            if path.is_dir():
+                if path.name in assets.SKIP_DIRS or assets.CACHE_DIR_RE.match(path.name):
                     continue
-                corpus.append((relative, normalized_lines(path.read_text(encoding="utf-8"))))
-            except (OSError, UnicodeDecodeError):
+                if private_paths.index_key(rel.rpartition("/")[0]) == boundary.case_root:
+                    record = rel + "/CASE.md"
+                    if (private_paths.index_key(record) in skip or not boundary.may_open(record)
+                            or asset_policy.classify(project / record, "unknown")[0] != "shared"):
+                        continue
+                children = sorted(child.name for child in path.iterdir())
+                if not any(name in assets.EXTERNAL_MARKERS for name in children):
+                    stack.extend(rel + "/" + name for name in reversed(children))
                 continue
+            if not rel.endswith(".md") or not path.is_file():
+                continue
+            if inspected >= SCAN_FILES:
+                return corpus, "files"
+            if path.stat().st_size > SCAN_FILE_BYTES:
+                skipped_large = True
+                continue
+            inspected += 1
+            if asset_policy.classify(path, "shared")[0] == "shared":
+                corpus.append((rel, normalized_lines(path.read_text(encoding="utf-8"))))
+        except (OSError, UnicodeDecodeError):
+            continue
     return corpus, "file-bytes" if skipped_large else None
 
 
@@ -333,10 +406,11 @@ def scan_truncation_note(detail: dict[str, Any]) -> str:
     return _("候选扫描因体积或时间上限被截断，可迁出候选可能不全") + (_("（{0}）").format(reason) if reason else "")
 
 
-def startup_detail(project: Path, files: list[dict[str, Any]], index_bytes: int, total: int, limit: int) -> dict[str, Any]:
+def startup_detail(project: Path, files: list[dict[str, Any]], index_bytes: int | None, total: int, limit: int,
+                   boundary: CheckBoundary | None = None) -> dict[str, Any]:
     """Where an over-budget startup layer spends its bytes. Read-only; a failure here never hides the problem itself."""
     try:
-        return build_detail(project, files, index_bytes, total, limit)
+        return build_detail(project, files, index_bytes, total, limit, boundary)
     except (OSError, ValueError, UnicodeError):
         return {"error": _("无法生成体积分解")}
 
@@ -345,26 +419,35 @@ def percent(part: int, whole: int) -> float:
     return round(part * 100 / whole, 1) if whole else 0.0
 
 
-def build_detail(project: Path, files: list[dict[str, Any]], index_bytes: int, total: int, limit: int) -> dict[str, Any]:
-    private = private_paths.declared(project)
+def build_detail(project: Path, files: list[dict[str, Any]], index_bytes: int | None, total: int, limit: int,
+                 boundary: CheckBoundary | None = None) -> dict[str, Any]:
+    boundary = boundary or CheckBoundary(project, read_profile(project))
     listed = [{"path": item["path"], "bytes": item["bytes"], "percent": percent(item["bytes"], total), **({"missing": True} if item["missing"] else {})}
               for item in files]
-    listed.append({"path": "", "kind": "index", "bytes": index_bytes, "percent": percent(index_bytes, total), "splittable": False})
+    if index_bytes is not None:
+        listed.append({"path": "", "kind": "index", "bytes": index_bytes, "percent": percent(index_bytes, total), "splittable": False})
     listed.sort(key=lambda item: -item["bytes"])
-    startup = {item["path"] for item in files}
+    startup = {private_paths.index_key(item["path"]) for item in files}
     corpus: list[tuple[str, list[str]]] | None = None
     stopped_by: str | None = None
     sections: list[dict[str, Any]] = []
     candidates: list[dict[str, Any]] = []
-    for item in files:
-        if item["missing"]:
+    for item in listed:
+        if item.get("missing") or item.get("kind") == "index":
             continue
-        data = confined(project, item["path"]).read_bytes()
+        try:
+            if not boundary.may_open(item["path"]):
+                item["content"] = "metadata-only"
+                continue
+            data = (project / item["path"]).read_bytes()
+        except OSError:
+            item["content"] = "unreadable"
+            continue
         text = data.decode("utf-8", errors="replace")
         spans = [(text.count("\n", 0, match.start()) + 1, text.count("\n", 0, match.end()) + 1) for match in REGION_RE.finditer(text)]
         raw_lines = data.splitlines(keepends=True)
         for number, section in enumerate(split_sections(data)):
-            if section["heading"] and private_paths.mentions(section["heading"], private):
+            if section["heading"] and boundary.sensitive_text(section["heading"]):
                 continue
             row = {"file": item["path"], "heading": section["heading"], "level": section["level"], "line": section["line"],
                    "bytes": section["bytes"], "percent": percent(section["bytes"], total)}
@@ -376,16 +459,16 @@ def build_detail(project: Path, files: list[dict[str, Any]], index_bytes: int, t
             if section["bytes"] * 2 > len(data) and section["children"]:
                 sections.extend({"file": item["path"], "heading": child["heading"], "level": child["level"], "line": child["line"],
                                  "bytes": child["bytes"], "percent": percent(child["bytes"], total)}
-                                for child in section["children"] if not private_paths.mentions(child["heading"], private))
+                                for child in section["children"] if not boundary.sensitive_text(child["heading"]))
             if not (item["path"].endswith(".md") and section["heading"] and section["bytes"] >= CANDIDATE_MIN_BYTES):
                 continue
             if PROTECTED_HEADINGS.match(section["heading"].lstrip("#").strip()) or any(a <= section["line"] <= b for a, b in spans):
                 continue
             own_text = b"".join(raw_lines[section["line"]:section["line"] - 1 + section["lines"]]).decode("utf-8", errors="replace")
-            if private_paths.mentions(own_text, private):
+            if boundary.sensitive_text(own_text):
                 continue
             if corpus is None:
-                corpus, stopped_by = scan_corpus(project, startup, private)
+                corpus, stopped_by = scan_corpus(project, startup, boundary)
             own = normalized_lines(own_text)
             best = max(((longest_shared_run(own, lines), name) for name, lines in corpus), default=(0, ""))
             if best[0] >= RUN_MIN_LINES:
@@ -405,24 +488,42 @@ def build_detail(project: Path, files: list[dict[str, Any]], index_bytes: int, t
     return detail
 
 
-def check_budgets(project: Path, lines: list[str], policy: dict[str, Any]) -> list[dict[str, str]]:
-    found: list[dict[str, str]] = []
+def check_startup(boundary: CheckBoundary, policy: dict, index_bytes: int | None = None) -> dict:
+    bundle = policy.get("startup_bundle", {})
+    if not isinstance(bundle, dict):
+        fail(_("启动层预算或文件列表无效"))
+    limit, names = bundle.get("max_bytes"), bundle.get("files")
+    if limit is None or (type(limit) is int and limit == 0) or names is None or names == []:
+        return {"ok": True, "scope": "startup", "status": "not-configured", "problems": []}
+    if not isinstance(names, list) or not re.fullmatch(r"[0-9]+", str(limit)) or int(limit) <= 0:
+        fail(_("启动层预算或文件列表无效"))
+    limit = int(limit)
+    files, total, skipped = startup_size(boundary, names, index_bytes)
+    problems = []
+    if total > limit:
+        detail = startup_detail(boundary.project, files, index_bytes, total, limit, boundary)
+        problems.append({"code": "startup-too-large", "entry": "", "message": _("启动层合计 {0} 字节，超过 {1} 字节").format(total, limit),
+                         "detail": detail})
+    if skipped:
+        problems.append({"code": "startup-incomplete", "entry": "",
+                         "message": _("部分启动文件受限或不可用，合计仅含可计量文件")})
+    return {"ok": not problems, "scope": "startup", "status": "partial" if skipped else "checked",
+            "total_bytes": total, "max_bytes": limit, "problems": problems}
+
+
+def check_budgets(project: Path, lines: list[str], policy: dict[str, Any], boundary: CheckBoundary) -> list[dict]:
+    found: list[dict] = []
     index = policy.get("index", {})
     size = len("\n".join(lines).encode("utf-8"))
     if index.get("max_lines") and len(lines) > int(index["max_lines"]):
         found.append({"code": "index-too-long", "entry": "", "message": _("索引 {0} 行，超过 {1} 行").format(len(lines), index['max_lines'])})
     if index.get("max_bytes") and size > int(index["max_bytes"]):
         found.append({"code": "index-too-large", "entry": "", "message": _("索引 {0} 字节，超过 {1} 字节").format(size, index['max_bytes'])})
-    bundle = policy.get("startup_bundle", {})
-    if bundle.get("max_bytes") and bundle.get("files"):
-        files, total = startup_size(project, bundle["files"], size)
-        if total > int(bundle["max_bytes"]):
-            problem = {"code": "startup-too-large", "entry": "", "message": _("启动层合计 {0} 字节，超过 {1} 字节").format(total, bundle['max_bytes'])}
-            problem["detail"] = startup_detail(project, files, size, total, int(bundle["max_bytes"]))
-            found.append(problem)
+    found.extend(check_startup(boundary, policy, size)["problems"])
     summary = policy.get("chat_summary", {})
-    path = confined(project, summary.get("path", ".agent-doc/chat-summary.md"))
-    if path.is_file():
+    rel = check_path(summary.get("path", DEFAULT_SUMMARY))
+    path = project / rel
+    if boundary.may_open(rel) and path.is_file():
         text = path.read_text(encoding="utf-8")
         headings = [line[3:].strip() for line in text.splitlines() if line.startswith("## ")]
         default_sections = tuple(SUMMARY_SECTION_PAIRS.values()) if file_language(project) == "en" else SUMMARY_SECTIONS
@@ -437,8 +538,8 @@ def check_budgets(project: Path, lines: list[str], policy: dict[str, Any]) -> li
     return found
 
 
-def command_check(project: Path, root: Path, policy: dict[str, Any], today: date) -> dict[str, Any]:
-    entries, problems = load_entries(root)
+def command_check(project: Path, root: Path, policy: dict[str, Any], today: date, boundary: CheckBoundary) -> dict[str, Any]:
+    entries, problems = load_entries(root, boundary)
     seen: dict[str, str] = {}
     for entry in entries:
         problems.extend(check_entry(project, entry, policy))
@@ -447,7 +548,7 @@ def command_check(project: Path, root: Path, policy: dict[str, Any], today: date
             problems.append({"code": "duplicate-id", "entry": entry["path"].name, "message": _("与 {0} 编号重复").format(seen[identity])})
         seen.setdefault(identity, entry["path"].name)
     lines = index_lines(entries, policy, today, file_language(project))
-    problems.extend(check_budgets(project, lines, policy))
+    problems.extend(check_budgets(project, lines, policy, boundary))
     active = [entry["meta"] for entry in entries if entry["meta"].get("status") == "active"]
     due = []
     for meta in active:
@@ -469,6 +570,10 @@ def render_detail(detail: dict[str, Any]) -> list[str]:
              "  " + _("文件体积")]
     for item in detail["files"]:
         name = _("（记忆索引，生成）") if item.get("kind") == "index" else item["path"] + (_("（不存在）") if item.get("missing") else "")
+        if item.get("content") == "metadata-only":
+            name += _("（只计体积）")
+        elif item.get("content") == "unreadable":
+            name += _("（正文读取失败）")
         lines.append(f"    {name}  {item['bytes']:,}  {item['percent']}%")
     if detail["sections"]:
         lines.append("  " + _("最大章节"))
@@ -490,14 +595,17 @@ def render_detail(detail: dict[str, Any]) -> list[str]:
 
 
 def render_check(result: dict[str, Any]) -> str:
-    head = _("记忆检查通过（记忆条目：{0}，有效：{1}）").format(result["entries"], result["active"]) if result["ok"] \
-        else _("记忆检查发现问题（问题数：{0}，记忆条目：{1}）").format(len(result["problems"]), result["entries"])
+    if result.get("scope") == "startup":
+        head = _("项目未设定启动层预算或文件列表") if result["status"] == "not-configured" else _("仅检查启动层体积")
+    else:
+        head = _("记忆检查通过（记忆条目：{0}，有效：{1}）").format(result["entries"], result["active"]) if result["ok"] \
+            else _("记忆检查发现问题（问题数：{0}，记忆条目：{1}）").format(len(result["problems"]), result["entries"])
     lines = [head]
     for problem in result["problems"]:
         lines.append("- " + (_("{0}：{1}").format(problem["entry"], problem["message"]) if problem["entry"] else problem["message"]))
         if problem.get("detail"):
             lines.extend(render_detail(problem["detail"]))
-    if result["due"]:
+    if result.get("due"):
         lines.append(_("到期待核实：{0}").format(_("、").join(str(item) for item in result["due"])))
     return "\n".join(lines) + "\n"
 
@@ -569,6 +677,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--project", type=Path, default=Path.cwd())
     parser.add_argument("--root", help=_("记忆目录，默认取 Project Profile 的 memory.root，再默认 memory"))
     parser.add_argument("--policy", help=_("项目自己的参数文件；未提供时不做体积与间隔检查"))
+    parser.add_argument("--startup-only", action="store_true", help=_("check 仅检查启动层体积，不生成记忆索引"))
     parser.add_argument("--today", help=_("用于测试与回放的日期，YYYY-MM-DD"))
     parser.add_argument("--output", choices=("json", "markdown", "text"), default="markdown",
                         help=_("index 的输出格式；check 只有 text 输出文字，其余为 JSON"))
@@ -587,9 +696,66 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def read_profile(project: Path) -> dict:
+    if assets._unsafe_path(project, PROJECT_PROFILE.as_posix()):
+        fail(_("项目配置路径不可读取"))
+    path = project / PROJECT_PROFILE
+    if path.exists() and not path.is_file():
+        fail(_("项目配置路径不可读取"))
+    return read_json(path) if path.is_file() else {}
+
+
+def run_check(args: argparse.Namespace, today: date) -> dict:
+    project = args.project.resolve()
+    if not project.is_dir():
+        fail(_("项目目录不存在：{0}").format(project))
+    try:
+        profile = read_profile(project)
+        declared = profile.get("memory") or {}
+        boundary = CheckBoundary(project, profile)
+        startup_only = args.startup_only or declared.get("provider", "project-orchestrator") != "project-orchestrator"
+        configured_root = declared.get("root") or DEFAULT_ROOT
+        root = check_path(configured_root if startup_only else args.root or configured_root)
+        policy_path = args.policy or declared.get("policy")
+        policy = {}
+        if policy_path:
+            rel = check_path(policy_path)
+            # A declared policy can live inside the store. Do not let an override turn an
+            # entry, a summary or an arbitrary file in the store into a policy input.
+            if startup_only:
+                key = private_paths.index_key(rel)
+                if (key == DEFAULT_SUMMARY or Path(key).match("mem-*.md")
+                        or (key.startswith(private_paths.index_key(root) + "/") and policy_path != declared.get("policy"))):
+                    fail(_("记忆参数文件缺失或不可读取"))
+            if boundary.blocked(rel) or not (project / rel).is_file():
+                fail(_("记忆参数文件缺失或不可读取"))
+            policy = read_json(project / rel)
+        if startup_only:
+            boundary.deny(root)
+            summary = policy.get("chat_summary") or {}
+            for name in (DEFAULT_SUMMARY, summary.get("path")):
+                if name:
+                    boundary.metadata_only.add(private_paths.index_key(check_path(name)))
+        elif boundary.blocked(root):
+            fail(_("记忆目录受限或不可用"))
+    except EntryError:
+        raise
+    except (AttributeError, TypeError, ValueError, OSError):
+        fail(_("项目配置或记忆参数无效，无法完成检查"))
+
+    if startup_only:
+        return check_startup(boundary, policy)
+    return command_check(project, project / root, policy, today, boundary)
+
+
 def run(args: argparse.Namespace) -> tuple[int, str]:
-    project, root, policy = settings(args)
     today = parse_date(args.today, "--today") if args.today else date.today()
+    if args.action == "check":
+        result = run_check(args, today)
+        return (0 if result["ok"] else 1), render_check(result) if args.output == "text" else json.dumps(result, ensure_ascii=False, indent=2) + "\n"
+    if args.startup_only:
+        fail(_("--startup-only 仅用于 check"))
+    project, root, policy = settings(args)
     if args.action == "index":
         entries, _problems = load_entries(root)
         lines = index_lines(entries, policy, today, file_language(project))
@@ -600,9 +766,6 @@ def run(args: argparse.Namespace) -> tuple[int, str]:
         entries, problems = load_entries(root)
         value = [{**entry["meta"], "path": entry["path"].relative_to(project).as_posix()} for entry in entries]
         return 0, json.dumps({"ok": True, "entries": value, "problems": problems}, ensure_ascii=False, indent=2) + "\n"
-    if args.action == "check":
-        result = command_check(project, root, policy, today)
-        return (0 if result["ok"] else 1), render_check(result) if args.output == "text" else json.dumps(result, ensure_ascii=False, indent=2) + "\n"
     if args.action == "create":
         result = command_create(args, project, root, policy, today)
     else:

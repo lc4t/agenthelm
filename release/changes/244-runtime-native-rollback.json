@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "切换前保护同名项目的旧收据和跨存储归属，保留无记录时的显式回退。",
+    "en": "Protect legacy and cross-store ownership during runtime switches while preserving explicit rollback without receipts."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [
+        "切换前停用旧写入器，私下备份各主目录的原生收据、配置与项目。即使仅有 6.17 收据，旧版也可能误删同名项目的个人服务。已发现或不能排除收据且目标写入不兼容时，保留 current 和记录，用可信新版预览 agenthelm runtime use <兼容版本>，核对后加 --apply 并用 agenthelm runtime status --offline 复查。另查历史自定义 home。恢复见 agent-pack/references/native-interfaces.md。",
+        "Stop old writers and back up receipts and settings in every home. Even 6.17 receipts can lead an old writer to retire a personal service in a same-name project. Preserve current and all records on refusal. Use a compatible host and check previous custom homes separately. See agent-pack/references/native-interfaces.en.md for recovery."
+      ],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

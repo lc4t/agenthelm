@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shlex
+import subprocess
 import sys
 import unittest
+from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -73,12 +76,19 @@ class OneStepAdoptTests(ShownBase):
         second = self.stash("用中文")
         self.run_action("present", second)
         result = self.shown(second)
-        import argparse
-        import versioned
-        preview = versioned.compose_command(argparse.Namespace(project=self.root, profile=Path(result["previous_profile"]["path"]), template=[], rule=[],
-                                                                custom_file=None, replace=False, accept_current=None, apply=False, confirm=None))
-        versioned.compose_command(argparse.Namespace(project=self.root, profile=Path(result["previous_profile"]["path"]), template=[], rule=[],
-                                                      custom_file=None, replace=False, accept_current=None, apply=True, confirm=preview["confirmation_sha256"]))
+        def execute(command):
+            argv = shlex.split(command)
+            self.assertEqual(argv[0], "python3")
+            done = subprocess.run([sys.executable, *argv[1:]], capture_output=True, text=True, timeout=10)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            return json.loads(done.stdout)
+
+        rollback = result["rollback"]
+        preview = execute(rollback["preview"])
+        self.assertIsNone(preview["blocked"])
+        execute(rollback["apply"].replace("<confirmation_sha256 of the preview>", preview["confirmation_sha256"]))
+        self.assertEqual(execute(rollback["candidates"])["changed"], [second])
+        self.assertEqual(self.status(second), "pending")
         self.assertEqual((self.root / "OPINION.md").read_bytes(), before)
 
     def test_several_candidates_are_written_together_or_not_at_all(self) -> None:
@@ -118,6 +128,23 @@ class StillTwoStepTests(ShownBase):
         written = self.run_action("adopt", *ids, apply=True, confirm=result["preview"]["confirmation_sha256"])
         self.assertEqual(written["status"], "written", "the confirmed path still works")
 
+    def test_expired_trial_and_digest_do_not_authorize_an_append(self) -> None:
+        self.adopted_project()
+        identity = self.stash("试行")
+        options = dict(session="s", peek=False, cooldown_hours=24, max_per_session=1)
+        self.run_action("ask", **options, digest=True)
+        self.assertEqual(self.shown(identity)["reasons"], ["shown_mismatch"])
+        self.run_action("ask", **options, user_initiated=True)
+        self.run_action("decide", identity, to="trial", confirmed=True)
+        self.moment += timedelta(days=31)
+        self.assertEqual(self.run_action("expire", days=30)["reverted"], [identity])
+        before = self.tree()
+        self.assertEqual(self.shown(identity)["reasons"], ["shown_mismatch"])
+        self.assertEqual(self.tree(), before)
+        self.assertEqual(self.run_action("ask", **options)["reason"], "session_limit")
+        self.run_action("ask", **options, user_initiated=True)
+        self.assertTrue(self.shown(identity)["verified"])
+
     def test_a_candidate_never_shown(self) -> None:
         self.adopted_project()
         identity = self.stash("用中文")
@@ -148,6 +175,7 @@ class StillTwoStepTests(ShownBase):
         result = self.shown(identity)
         self.assertEqual(result["status"], "needs-confirmation")
         self.assertIn("blocked", result["reasons"])
+        self.assertNotIn("--apply", result["preview"]["next_step"])
         self.assertEqual((self.root / "OPINION.md").read_text(encoding="utf-8"), "# 我自己写的规则\n\n- 不要说废话\n")
         self.assertFalse((self.root / "opinion.lock.json").exists())
         self.assertEqual(self.status(identity), "pending")

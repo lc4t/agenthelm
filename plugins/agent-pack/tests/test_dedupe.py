@@ -163,6 +163,24 @@ class SkillRetireTests(Base):
         self.assertTrue((project / "SKILL.md").is_file(), "archived copy moved back")
         self.assertTrue((user / "SKILL.md").is_file())
 
+    def test_corrupt_archive_is_not_a_successful_restore(self):
+        user, project = self.skill_pair()
+        plan, ctx = dedupe.build_plan(self.home, self.project, self.gid("skill"), "skill:dup@claude:user",
+                                     True, False, False, False, None)
+        original = (user / "SKILL.md").read_bytes()
+        archive = ext.archive
+
+        def damage(*args):
+            path = archive(*args)
+            (path / "SKILL.md").write_text("corrupt")
+            return path
+
+        with mock.patch.object(ext, "archive", damage):
+            result = dedupe.apply_plan(plan, ctx)
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["unrestored"], ["<project>/.claude/skills/dup"])
+        self.assertEqual((user / "SKILL.md").read_bytes(), original)
+
     def test_keep_that_points_into_a_retired_directory_is_blocked(self) -> None:
         real = self.skill(self.home / ".agents" / "skills", "dup")
         link_dir = self.home / ".codex" / "skills"

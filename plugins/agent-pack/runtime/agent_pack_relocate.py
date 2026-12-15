@@ -15,12 +15,14 @@ from __future__ import annotations
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
 RUNTIME_DIR = Path(__file__).resolve().parent
 if str(RUNTIME_DIR) not in sys.path:
     sys.path.insert(0, str(RUNTIME_DIR))
+import agent_pack_guard as guard
 import agent_pack_ext_common as ext  # noqa: E402
 import agent_pack_inventory as inv  # noqa: E402
 import agent_pack_reach as reach  # noqa: E402
@@ -73,12 +75,15 @@ def build_plan(home: Path, project: Path, ref: str, to: str, mode: str = "copy",
     parsed_early = parse_ref(ref)
     declined = [block for text in (ref, to) if (block := ext.unsupported_block(text, "relocate"))]
     if parsed_early is not None and parsed_early[0] == "mcp":
+        if not declined:
+            try:
+                mcp_write = ext.checked_mcp_writer(RUNTIME_DIR)
+            except ext.ExtError as exc:
+                declined.append(ext.blocked("native-incompatible", str(exc)))
         if declined:
             plan = _skeleton(ref, mode, home, project, recovery_override)
-            plan["kind"] = "mcp"
-            plan["blocked"].extend(declined)
+            plan.update(kind="mcp", source={}, blocked=declined)
             return _finish(plan), {}
-        import agent_pack_mcp_move as mcp_write  # noqa: PLC0415 - shipped next to this file
         return mcp_write.build_plan(home, project, ref, to, allow_widen, keep_source, recovery_override, mode)
     plan = _skeleton(ref, mode, home, project, recovery_override)
     ctx: dict[str, Any] = {}
@@ -102,7 +107,8 @@ def build_plan(home: Path, project: Path, ref: str, to: str, mode: str = "copy",
     target_client, target_scope = target
 
     report = inv.observe(home, project, inv.clients_with(parsed[2]), "skills", "all")
-    item = next((entry for entry in report["skills"] if entry["ref"] == ref), None)
+    matches = [entry for entry in report["skills"] if entry["ref"] == ref]
+    item = matches[0] if len(matches) == 1 else None
     if item is None:
         near = _candidates(report, name)
         blocks.append(ext.blocked("source-not-found", _("没有找到这个 Skill 引用"), candidates=near))
@@ -196,6 +202,29 @@ def build_plan(home: Path, project: Path, ref: str, to: str, mode: str = "copy",
         reach.attach(plan, {"kind": "skill", "name": name, "retire": retire, "add": [add],
                             "other_machines": item["scope"] == "project" and target_scope == "user"},
                      reach.facts_for("skill", [name], home, project))
+    if not blocks:
+        try:
+            ext.check_recovery(home, project, recovery_override)
+            if plan["retire_source"]:
+                ext.bind_skill_routes(plan, ctx, home, project, [ref], item["client"])
+            if item["origin"]["type"] in ("plugin", "marketplace") or item["origin"]["kind"] == "state-record":
+                raise ext.ExtError("managed")
+            boundary = home if item["scope"] == "user" else project
+            ctx["check_source"] = lambda: ext.skill_guard(source_path, boundary, retire=plan["retire_source"],
+                                                         copying=effective_mode == "copy")
+            ctx["token"] = ctx["check_source"]()
+            ctx["physical_source"] = source_path.parent.resolve(strict=True) / source_path.name
+            logical = target_path
+            target_path = logical.resolve()
+            if not target_path.is_relative_to(project if target_scope == "project" else home):
+                raise ext.ExtError("outside-project")
+            links = [(p, guard.identity(p.lstat())) for p in logical.parents if p.is_symlink()]
+            ctx["logical"] = logical
+            plan["write_guard"] = guard.digest([project, ctx["token"], target_path, links,
+                                                guard.directories(target_path, True)])
+            ctx["rebuild"] = lambda: build_plan(home, project, ref, to, mode, allow_widen, keep_source, recovery_override)
+        except (OSError, RuntimeError, ValueError, ext.ExtError):
+            blocks.append(ext.blocked("unsafe-path", _("来源、权限或恢复路径不安全，请手工核对。")))
     plan["status"] = "blocked" if blocks else "ready"
     ctx.update(source=source_path, target=target_path, manifest=manifest, home=home, project=project,
                recovery_override=recovery_override)
@@ -222,23 +251,30 @@ def next_command(plan: dict, args_text: str) -> str:
 def apply_plan(plan: dict, ctx: dict, confirm_project: bool) -> dict:
     """Execute a ready plan. Never raises for expected failures; returns the ``applied`` record."""
     if plan["kind"] == "mcp":
-        import agent_pack_mcp_move as mcp_write  # noqa: PLC0415
+        try:
+            mcp_write = ext.checked_mcp_writer(RUNTIME_DIR)
+        except ext.ExtError as exc:
+            return {"status": "refused", "written": False, "reason": "native-incompatible", "message": str(exc)}
         return mcp_write.apply_plan(plan, ctx, confirm_project)
+    if plan["status"] == "native":
+        return {"status": "native", "written": False}
+    if plan["blocked"] or ext.plan_digest(plan) != plan["plan_digest"]:
+        return {"status": "refused", "written": False, "reason": "invalid-plan"}
+    fresh, ctx = ctx["rebuild"]()
+    if fresh["plan_digest"] != plan["plan_digest"]:
+        return {"status": "refused", "written": False, "reason": "stale-plan"}
     home, project = ctx["home"], ctx["project"]
     source: Path = ctx["source"]
     target: Path = ctx["target"]
     manifest = ctx["manifest"]
-    if plan["status"] == "native":
-        return {"status": "native", "written": False}
     if plan["confirmations"] and not confirm_project:
         return {"status": "refused", "reason": "project-content-unconfirmed", "written": False,
                 "message": _("需要确认：{0}（加 --confirm-project-content）").format(plan["confirmations"][0]["text"])}
     base = ext.recovery_base(home, ctx["recovery_override"])
-    moved: list[tuple[Path, Path]] = []
-    created: list[Path] = []
-    made_dirs: list[Path] = []
+    moved: list[tuple[Path, Path, guard.Tree]] = []
+    created = {}
+    made_dirs: list[tuple] = []
     recovery: Path | None = None
-    staging: Path | None = None
     try:
         recovery = ext.new_recovery_dir(base, f"relocate-{plan['source']['name']}")
         ext.write_private_json(recovery / "relocate.json", {
@@ -246,38 +282,47 @@ def apply_plan(plan: dict, ctx: dict, confirm_project: bool) -> dict:
             "target": plan["target"]["path"], "mode": plan["mode"], "plan_digest": plan["plan_digest"]})
         if target.exists() or target.is_symlink():
             raise ext.ExtError("target appeared after the preview")
-        made_dirs = ext.make_parents(target.parent)
+        guard.directories(target, True)
+        ext.make_parents(target.parent, made_dirs)
+        parents = guard.directories(target, True)
+        if ctx["logical"].resolve() != target or ctx["check_source"]() != ctx["token"]:
+            raise ext.ExtError("source-changed")
         if plan["mode"] == "link":
             relative = os.path.relpath(source, target.parent)
             os.symlink(relative, target, target_is_directory=True)
-            created.append(target)
+            created[target] = guard.tree(target)
             if os.readlink(target) != relative or os.path.realpath(target) != os.path.realpath(source):
                 raise ext.ExtError("link read-back mismatch")
         else:
-            staging = target.parent / f".{target.name}.agenthelm-tmp-{os.getpid()}"
-            ext.copy_tree(source, staging)
-            created.append(staging)
-            if not ext.readback_matches(manifest, staging):
-                raise ext.ExtError("copy read-back mismatch")
-            if target.exists() or target.is_symlink():
-                raise ext.ExtError("target appeared after the preview")
-            os.rename(staging, target)
-            created.remove(staging)
-            created.append(target)
+            with tempfile.TemporaryDirectory(dir=target.parent, prefix=".agenthelm-tmp-") as tmp:
+                staging = Path(tmp) / "skill"
+                ext.copy_tree(source, staging)
+                if not ext.readback_matches(manifest, staging):
+                    raise ext.ExtError("copy read-back mismatch")
+                if (guard.directories(target, True) != parents or target.exists() or target.is_symlink()
+                        or ctx["logical"].resolve() != target or ctx["check_source"]() != ctx["token"]):
+                    raise ext.ExtError("source or target changed")
+                token = guard.tree(staging)
+                os.rename(staging, target)
+                created[target] = guard.Tree(parents, token.content, token.objects)
+                created[target].check(target)
             if not ext.readback_matches(manifest, target):
                 raise ext.ExtError("installed copy read-back mismatch")
         archived = None
         if plan["retire_source"]:
-            archived = ext.archive(source, recovery, "skills", plan["source"]["name"])
-            moved.append((archived, source))
-    except Exception as exc:  # noqa: BLE001 - every failure must roll back the same way
-        ext.rollback_moves(moved)
-        for path in reversed(created):
-            ext.remove_created(path)
-        ext.remove_empty_parents(made_dirs)
-        return {"status": "rolled-back", "written": False, "reason": type(exc).__name__,
-                "message": _("失败，已回滚：{0}").format(str(exc)),
-                "recovery_dir": ext.display(recovery, home, project) if recovery else None}
+            ctx["verify_routes"]()
+            if (ctx["logical"].resolve() != target or ctx["check_source"]() != ctx["token"]
+                    or guard.tree(target) != created[target]
+                    or not ext.readback_matches(manifest, target)):
+                raise ext.ExtError("changed-before-archive")
+            physical = ctx["physical_source"]
+            if source.resolve(strict=True) != physical:
+                raise ext.ExtError("source-changed")
+            archived = ext.archive_skill(physical, recovery, plan["source"]["name"], moved, manifest)
+            if not ext.readback_matches(manifest, target):
+                raise ext.ExtError("archive-readback")
+    except Exception as exc:
+        return ext.skill_failure(exc, moved, created, home, project, recovery, made_dirs)
     applied: dict[str, Any] = {
         "status": "applied", "written": True, "mode": plan["mode"],
         "target": plan["target"]["path"], "readback": {"files": len(manifest), "ok": True,
@@ -306,7 +351,6 @@ ACTION_TEXT = {
 
 
 def render_text(plan: dict, applied: dict | None, command: str, color: bool = False) -> str:
-    import agent_pack_mcp_move as mcp_write  # noqa: PLC0415
     lines = []
     preview = applied is None
     lines.append(_("agenthelm relocate：预览（未写入任何文件）") if preview else _("agenthelm relocate：已执行"))
@@ -317,7 +361,7 @@ def render_text(plan: dict, applied: dict | None, command: str, color: bool = Fa
         text = _("方式：{0}；方向：{1}").format(plan["mode"], direction)
         lines.append(ext.red(text, color) if plan["direction"] == "widen" else text)
     for entry in plan["steps"]:
-        template = ACTION_TEXT.get(entry["action"]) or mcp_write.ACTION_TEXT[entry["action"]]
+        template = ACTION_TEXT.get(entry["action"]) or ext.MCP_ACTION_TEXT[entry["action"]]
         body = _(template).format(**entry)
         lines.append(f"  {entry['id']} [{entry['promise']}] {body}")
     for entry in plan.get("manual", []):
@@ -330,6 +374,7 @@ def render_text(plan: dict, applied: dict | None, command: str, color: bool = Fa
         text = _("注意：{0}").format(warning["message"])
         lines.append(ext.red(text, color) if warning["code"] == "widen" else text)
     lines.extend(reach.render_lines(plan["impact"]) if plan.get("impact") else [])
+    lines.extend(ext.route_lines(plan))
     for entry in plan["confirmations"]:
         lines.append(_("需要确认（{0}）：{1}").format(entry["flag"], entry["text"]))
     for entry in plan["blocked"]:
@@ -342,6 +387,8 @@ def render_text(plan: dict, applied: dict | None, command: str, color: bool = Fa
             lines.append(_("确认后执行：{0}").format(command))
     else:
         lines.append(_("结果：{0}").format(applied["status"]))
+        if applied.get("unrestored"):
+            lines.append(_("未恢复项：{0}").format(", ".join(applied["unrestored"])))
         if applied.get("message"):
             lines.append(applied["message"])
         if applied.get("recovery_dir"):
@@ -368,7 +415,7 @@ def run(args: Any, home: Path) -> int:
     plan, ctx = build_plan(home, project, args.ref, args.to, args.mode, args.allow_widen, args.keep_source, recovery_override)
     args_text = _command_text(args)
     command = next_command(plan, args_text)
-    plan["next"] = {"apply": command}
+    plan["next"] = {"apply": None if any(b["code"] == "native-incompatible" for b in plan["blocked"]) else command}
     applied = None
     code = 1 if plan["blocked"] else 0
     if args.apply:

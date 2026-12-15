@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "新版台账、序号与离线页按格式隔离。显式选择收录范围时核验并清理旧缓存。旧版仍可重扫有权访问的源文件。",
+    "en": "Separate ledgers, result numbers and offline pages by cache format. Explicit scope changes retire verified legacy caches. Older versions can still rescan accessible sources."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

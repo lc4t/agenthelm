@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "核对早期 v3 查找序号与项目、原库的关联。保留无法确认归属的旧页面及缓存，并报告清理未确认。",
+    "en": "Check earlier v3 result numbers against the project and original ledger. Preserve unverifiable pages and caches and report unconfirmed cleanup."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

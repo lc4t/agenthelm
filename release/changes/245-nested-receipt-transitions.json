@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "限制独立记录的用户级权限，事务写入前后核对归属。旧项目核实会检查已完成的定向退役与迁移。",
+    "en": "Constrain independent project receipts, validate ownership before and after publication, and recheck completed moves and retirements during legacy review."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

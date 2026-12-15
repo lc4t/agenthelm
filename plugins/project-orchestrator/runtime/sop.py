@@ -142,10 +142,9 @@ def read_profile(project: Path) -> dict:
     if not path.is_file():
         return {}
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return value if isinstance(value, dict) else {}
+        return private_paths.read_config(path)
+    except (OSError, ValueError) as exc:
+        raise SopError(_("Project Profile 无法解析：{0}").format(exc), "invalid") from exc
 
 
 def inside(project: Path, relative: str, label: str) -> Path:
@@ -700,27 +699,7 @@ def match_sops(sops: list[dict], text: str) -> list[dict]:
 
 # ---------------------------------------------------------------- 执行前检查
 
-def lookup_skill(name: str, project: Path) -> str | None:
-    home = Path.home()
-    for base in (project / ".agents" / "skills", home / ".claude" / "skills", home / ".agents" / "skills",
-                 home / ".codex" / "skills", home / ".cursor" / "skills"):
-        if (base / name / "SKILL.md").is_file():
-            return str(base / name)
-    return None
-
-
-def lookup_mcp(name: str, project: Path) -> str | None:
-    for path in (project / ".agents" / "mcp.json", Path.home() / ".claude.json", project / ".mcp.json"):
-        try:
-            servers = json.loads(path.read_text(encoding="utf-8")).get("mcpServers") or {}
-        except (OSError, ValueError, AttributeError):
-            continue
-        if isinstance(servers, dict) and name in servers:
-            return str(path)
-    return None
-
-
-def check_requirement(req: dict, project: Path) -> tuple[str, str]:
+def check_requirement(req: dict, project: Path, inventory=None) -> tuple[str, str]:
     """(状态, 说明)。ok 已确认可用；missing 确认缺失；unknown 本工具无法确认，必须由 Agent 或用户核对。值从不输出。"""
     kind, name = req["kind"], req["name"]
     if kind == "command":
@@ -742,16 +721,21 @@ def check_requirement(req: dict, project: Path) -> tuple[str, str]:
         path = Path(name).expanduser()
         path = path if path.is_absolute() else project / path
         return ("ok", str(path)) if path.exists() else ("missing", _("不存在：{0}").format(path))
-    if kind == "skill":
-        found = lookup_skill(name, project)
-        return ("ok", found) if found else ("unknown", _("常见位置没找到；请对照当前会话的可用技能列表确认"))
-    if kind == "mcp":
-        found = lookup_mcp(name, project)
-        return ("ok", found) if found else ("unknown", _("配置文件里没找到；请对照当前会话的可用工具确认"))
+    if kind in ("skill", "mcp"):
+        # A requirement has no client/ref binding. Even one static match is not session evidence.
+        matches = [row for row in (inventory or {}).get(kind + "s", [])
+                   if name in (row["name"], row["logical_name"])]
+        detail = _("请在当前客户端核实加载、批准和授权。可从扩展静态清单选择具体来源检查。")
+        if matches:
+            facts = [" ".join([row["client"], row["scope"], row["ref"],
+                               *(f"{key}={fact['state']}({fact['evidence']})" for key, fact in row["status"].items())])
+                     for row in matches]
+            detail += " " + inventory["checked_at"] + " " + " / ".join(facts)
+        return "unknown", detail
     return "unknown", _("需要用户确认")
 
 
-def preflight(sop: dict, project: Path, defaults: dict) -> dict:
+def preflight(sop: dict, project: Path, defaults: dict, host=None) -> dict:
     info = parsed(sop)
     habit = effective(sop["meta"], defaults)
     used: dict[str, list[int]] = {}
@@ -759,8 +743,17 @@ def preflight(sop: dict, project: Path, defaults: dict) -> dict:
         for tool in step["tools"]:
             used.setdefault(tool.lower(), []).append(step["n"])
     rows = []
+    inventory = None
+    if host is not None and any(req["kind"] in ("skill", "mcp") for req in info["requires"]):
+        import project_inventory
+        from project_base import EntryError
+
+        try:
+            inventory = project_inventory.refresh(host, [project])
+        except EntryError:
+            pass
     for req in info["requires"]:
-        status, detail = check_requirement(req, project)
+        status, detail = check_requirement(req, project, inventory)
         rows.append({**req, "label": _(KIND_LABEL[req["kind"]]), "status": status, "detail": detail,
                      "if_missing": req["if_missing"] or habit["on_missing_tool"]["value"],
                      "used_by_steps": used.get(req["name"].lower(), [])})
@@ -846,7 +839,8 @@ def revision_line(body: str, version: str, note: str, default: str = "zh") -> st
 # ---------------------------------------------------------------- 命令
 
 class Context:
-    def __init__(self, args: argparse.Namespace) -> None:
+    def __init__(self, args: argparse.Namespace, host=None) -> None:
+        self.host = host
         self.project = args.project.expanduser().resolve()
         self.args = args
         self.defaults = read_defaults(self.project)
@@ -978,7 +972,7 @@ def cmd_defaults(ctx: Context) -> tuple[int, dict, list[str]]:
 
 def cmd_preflight(ctx: Context) -> tuple[int, dict, list[str]]:
     sop = ctx.one(ctx.args.sop)
-    report = preflight(sop, ctx.project, ctx.defaults)
+    report = preflight(sop, ctx.project, ctx.defaults, ctx.host)
     lines = [_("{0}@{1} 执行前检查：{2} 项就绪，{3} 项缺失，{4} 项需要核对").format(sop['id'], report['version'], report['counts']['ok'], report['counts']['missing'], report['counts']['unknown']) + (_("，{0} 项条件项待判断").format(report['counts']['conditional']) if report["counts"]["conditional"] else "")]
     for row in report["requires"]:
         tag = _("不需要") if row["optional"] else _("已由替代项解决") if row["resolved_by"] else \
@@ -1287,6 +1281,19 @@ def insert_before(body: str, heading: str, text: str) -> str:
     return body.rstrip("\n") + "\n\n" + block if position < 0 else body[:position] + block + body[position:]
 
 
+def writable_cases(project):
+    from project_base import EntryError, entry_section, read_profile as checked_profile
+
+    try:
+        cases = case_tool.Project(project)
+        cases.require_writable()
+        if entry_section(checked_profile(project))["items"]:
+            fail(_("事项由项目适配器管理，SOP 不能直接写入 Case。请用项目工具。"), "unavailable")
+        return cases
+    except (case_tool.CaseError, EntryError) as exc:
+        raise SopError(str(exc), "unavailable") from exc
+
+
 def cmd_run(ctx: Context) -> tuple[int, dict, list[str]]:
     sop = ctx.one(ctx.args.sop)
     status = sop["meta"].get("status")
@@ -1301,7 +1308,7 @@ def cmd_run(ctx: Context) -> tuple[int, dict, list[str]]:
         fail(_("SOP 没有可执行的步骤"), "invalid")
     language = ctx.language  # 执行 Case 用项目语言写；SOP 文件自己的语言只影响怎么解析它
     habit = effective(sop["meta"], ctx.defaults)
-    report = preflight(sop, ctx.project, ctx.defaults)
+    report = preflight(sop, ctx.project, ctx.defaults, ctx.host)
     private_dirs = private_paths.declared(ctx.project)
     private_hits = private_paths.mentions(sop["text"], private_dirs)
     private_warnings = [_("{0} 尚未被 git 忽略：先运行 sop private --apply").format(item)
@@ -1336,7 +1343,7 @@ def cmd_run(ctx: Context) -> tuple[int, dict, list[str]]:
                                    tag=["sop", *(["sop-trial"] if status != "active" else [])], sop=f"{sop['id']}@{version}",
                                    sensitivity="private" if private_hits else "shared")
     try:
-        cases = case_tool.Project(ctx.project)
+        cases = writable_cases(ctx.project)
         case_id, case_text = case_tool.plan_create(cases, case_args)
     except case_tool.CaseError as exc:
         raise SopError(_("不能建立执行记录：{0}").format(exc), "unavailable", [_("执行记录需要项目启用 case-workspace（Profile work.mode）")]) from exc
@@ -1408,6 +1415,7 @@ def section_value(body: str, text_key: str) -> str:
 
 def cmd_step(ctx: Context) -> tuple[int, dict, list[str]]:
     args = ctx.args
+    writable_cases(ctx.project)
     path, data, body, steps = read_run(ctx, args.case)
     language = vocab.detect_case(body, ctx.language)
     current = path.read_text(encoding="utf-8")
@@ -1494,7 +1502,7 @@ def cmd_confirm_read(ctx: Context) -> tuple[int, dict, list[str]]:
         fail(_("这些路径不在私有目录里，无需确认：{0}").format(_('、').join(outside)), "usage",
              [_("私有目录：") + (_("、").join(dirs) or _("（无；在 Profile 的 privacy.forbidden_default_reads 声明，或使用项目根的 private/）"))])
     try:
-        cases = case_tool.Project(ctx.project)
+        cases = writable_cases(ctx.project)
         path = cases.find(ctx.args.case) / "CASE.md"
         data, body = case_tool.read_case(path)
     except case_tool.CaseError as exc:
@@ -1636,9 +1644,9 @@ def parser() -> argparse.ArgumentParser:
     return result
 
 
-def execute(argv: list[str]) -> tuple[int, dict, list[str]]:
+def execute(argv: list[str], *, host=None) -> tuple[int, dict, list[str]]:
     args = parser().parse_args(argv)
-    return COMMANDS[args.command](Context(args))
+    return COMMANDS[args.command](Context(args, host))
 
 
 EXIT_BY_CODE = {"usage": 2, "invalid": 2, "not-found": 1, "ambiguous": 1, "conflict": 5, "unavailable": 4, "failed": 6}

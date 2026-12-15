@@ -5,7 +5,7 @@
 - 内容默认不进入 git——目录里放一个 ``.gitignore``（``*`` 加 ``!.gitignore``），随项目走，不改项目根的 .gitignore。
 
 用到私有目录的 Case 标为 ``sensitivity: private``。本模块只依赖标准库，不依赖 case.py / sop.py，三者可以互相调用。
-资料索引（find）不做特殊处理：``private/`` 不是资料根时本来就不会被扫描。
+资料索引使用 IndexBoundary，在遍历和读取前排除禁读路径。
 """
 from __future__ import annotations
 
@@ -13,8 +13,12 @@ import json
 import os
 import re
 import subprocess
+import unicodedata
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
+
+from i18n_orchestrator import _
 
 PROFILE = Path(".agents/moe.sakanano.agent-pack/project.json")
 CONVENTION = "private"
@@ -23,6 +27,21 @@ IGNORE_FILE = ".gitignore"
 IGNORE_TEXT = "# agenthelm: 本目录内容默认不进入 git；读取前须经用户确认。\n*\n!.gitignore\n"
 IGNORE_TEXT_EN = "# agenthelm: this directory is kept out of git by default; get the user's confirmation before reading it.\n*\n!.gitignore\n"
 GIT_TIMEOUT = 10
+
+
+def unique_object(pairs: list[tuple[str, Any]]) -> dict:
+    """JSON object hook for policy inputs. Never echo untrusted keys or values."""
+    data = dict(pairs)
+    if len(data) != len(pairs):
+        raise ValueError(_("JSON 对象包含重复键"))
+    return data
+
+
+def read_config(path: Path) -> dict:
+    data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+    if not isinstance(data, dict):
+        raise ValueError(_("JSON 根节点必须是对象：{0}").format(path.name))
+    return data
 
 
 def clean(value: Any) -> str | None:
@@ -42,8 +61,8 @@ def declared(project: Path) -> list[str]:
     """项目的私有路径：Profile 声明的 + 约定的 private/（目录存在时）。"""
     found: list[str] = []
     try:
-        data = json.loads((project / PROFILE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        data = read_config(project / PROFILE)
+    except FileNotFoundError:
         data = {}
     privacy = data.get("privacy") if isinstance(data, dict) else None
     items = privacy.get("forbidden_default_reads") if isinstance(privacy, dict) else None
@@ -179,7 +198,7 @@ def is_sqlite(project: Path, rel: str, *, read_content: bool = True) -> bool:
 def ignore_text(project: Path) -> str:
     """The .gitignore text in the project's file language (Profile ``language``; zh when missing)."""
     try:
-        data = json.loads((project / PROFILE).read_text(encoding="utf-8"))
+        data = read_config(project / PROFILE)
     except (OSError, ValueError):
         data = {}
     return IGNORE_TEXT_EN if isinstance(data, dict) and data.get("language") == "en" else IGNORE_TEXT
@@ -192,3 +211,97 @@ def plan_ignore(project: Path, directory: str) -> list[dict]:
         return []
     path = target / IGNORE_FILE
     return [] if path.exists() else [{"path": path, "content": ignore_text(project), "expect": None}]
+
+
+def index_key(path: str) -> str:
+    """Use conservative matching on case-insensitive and Unicode-normalizing volumes."""
+    return unicodedata.normalize("NFC", path.replace("\\", "/")).casefold()
+
+
+class IndexBoundary:
+    """Fail closed for a malformed deny list. Never resolve a candidate through a link."""
+
+    def __init__(self, profile: dict) -> None:
+        privacy = profile.get("privacy", {})
+        items = privacy.get("forbidden_default_reads", []) if isinstance(privacy, dict) else None
+        if not isinstance(items, list):
+            raise ValueError
+        self.denied = {CONVENTION}
+        self._aliases: set[str] = set()
+        self._names = None
+        for value in items:
+            if not isinstance(value, str) or "\0" in value or ".." in value.replace("\\", "/").split("/"):
+                raise ValueError
+            rel = clean(value.replace("\\", "/"))
+            if not rel:
+                raise ValueError
+            self.denied.add(index_key(rel))
+
+    def deny(self, rel: str) -> None:
+        self.denied.add(index_key(rel))
+        self._names = None
+
+    def signature(self) -> str:
+        return json.dumps([sorted(self.denied), sorted(self._aliases)])
+
+    def copy(self) -> "IndexBoundary":
+        other = IndexBoundary({})
+        other.denied = self.denied.copy()
+        other._aliases = self._aliases.copy()
+        return other
+
+    def mask(self, name: str) -> None:
+        """Suppress evidence aliases without changing which files can be opened."""
+        if name:
+            self._aliases.add(index_key(name))
+            self._names = None
+
+    def blocks(self, rel: str) -> bool:
+        key = index_key(rel).strip("/")
+        while key:
+            if key in self.denied:
+                return True
+            key = key.rpartition("/")[0]
+        return False
+
+    def sensitive_source(self, path: str) -> bool:
+        """Only for an inventoried file, never for a reference or an arbitrary label."""
+        return self.blocks(path) or self._sensitive(path, source=True)
+
+    def sensitive_text(self, text: str) -> bool:
+        return self._sensitive(text, source=False)
+
+    def _sensitive(self, text: str, *, source: bool) -> bool:
+        if not text:
+            return False
+        if self._names is None:
+            # Repeated record filenames are meaningful only with their owner.
+            names = {path if path.endswith(("/case.md", "/sop.md")) else path.rsplit("/", 1)[-1]
+                     for path in self.denied if path != CONVENTION}
+            names.update(self._aliases)
+            # A title such as "Private Topic" is ordinary text. Only match the convention as a path.
+            # Chinese prose can touch an ID without a space. Keep ASCII identifier
+            # continuations intact, e.g. MEM-00012 and MEM-0001-extra.
+            alternatives = [re.escape(name) + r"(?![a-z0-9_-])" for name in sorted(names)]
+            alternatives.append(re.escape(CONVENTION) + r"(?=/|$)")
+            self._names = re.compile(r"(?<![a-z0-9_-])(?:" + "|".join(alternatives) + ")")
+        decoded = index_key(unquote(text))
+        if re.search(r"\.icloud(?![\w.-])", decoded):
+            return True
+        match = self._names.search(decoded)
+        if not source or not match:
+            return bool(match)
+        # Full-path denial was checked first. A different owner may use
+        # the same directory or filename. Only discount whole components,
+        # never encoded text, explicit identifiers or embedded references.
+        if unquote(text) != text or "\\" in text:
+            return True
+        while match:
+            start, end = match.span()
+            name = match.group()
+            if (name in self._aliases or name == CONVENTION or "/" in name
+                    or (start and decoded[start - 1] != "/") or (end < len(decoded) and decoded[end] != "/")):
+                return True
+            # A whole filename match may overlap a restricted ID inside it.
+            match = self._names.search(decoded, start + 1)
+        return False

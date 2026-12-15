@@ -29,6 +29,8 @@ import agent_pack_clients as client_registry  # noqa: E402
 import agent_pack_store_read as store_read  # noqa: E402
 import agent_pack_mcp_target as mcp_target  # noqa: E402
 
+INTERFACE_REQUIRES = (("agent-pack.native-state", "read", 1, 2),)
+
 SCHEMA_VERSION = 1
 CLIENTS = client_registry.default_ids()
 # A separate, read-only target whose MCP file location depends on the platform (declared as ``<per-platform>/<file>``):
@@ -82,6 +84,9 @@ REASON_TEXT = {
     "platform-unsupported": N_("本命令只解析 macOS 与 Linux 的路径"),
     "claude-local-structure-unrecognized": N_("~/.claude.json 里按项目路径存放的条目结构无法识别"),
     "broken-symlink": N_("符号链接已失效"),
+    "outside-root": N_("符号链接指向允许范围之外"),
+    "symlink-loop": N_("符号链接成环或层数过多"),
+    "not-a-directory": N_("Skill 根路径没有指向目录"),
     "frontmatter-missing": N_("SKILL.md 没有可读的 frontmatter"),
     "description-missing": N_("frontmatter 没有 description"),
     "name-mismatch": N_("frontmatter 的 name 与目录名不同"),
@@ -237,36 +242,25 @@ def known_plugin_versions(home: Path) -> dict[str, tuple[str, ...]]:
     return {name: tuple(versions) for name, versions in found.items()}
 
 
-def _state_skill_names(home: Path) -> dict[str, str]:
-    """Skill name -> package name, from the Claude sync state records (``~/.claude/agent-pack/state/<package>.json``)."""
-    owned: dict[str, str] = {}
+def _state_claims(home: Path) -> dict[tuple[str, str], list[tuple[str, str | None]]]:
+    """Keep competing claims. Even one legacy claim is not proof of project ownership."""
+    claims: dict[tuple[str, str], list[tuple[str, str | None]]] = {}
     directory = home / ".claude" / "agent-pack" / "state"
     if not directory.is_dir():
-        return owned
+        return claims
     for path in sorted(directory.glob("*.json")):
         data, _reason = read_json_object(path)
         if not data or data.get("schema_version") != 1:
             continue
-        skills = data.get("skills")
-        for name in skills if isinstance(skills, list) else ():
-            if isinstance(name, str):
-                owned.setdefault(name, path.stem)
-    return owned
-
-
-def _state_mcp_names(home: Path) -> dict[str, str]:
-    owned: dict[str, str] = {}
-    directory = home / ".claude" / "agent-pack" / "state"
-    if not directory.is_dir():
-        return owned
-    for path in sorted(directory.glob("*.json")):
-        data, _reason = read_json_object(path)
-        if not data or data.get("schema_version") != 1:
-            continue
-        mcps = data.get("mcps")
-        for name in mcps if isinstance(mcps, dict) else ():
-            owned.setdefault(str(name), path.stem)
-    return owned
+        owner = data.get("project_id")
+        if not isinstance(owner, str) or not re.fullmatch(r"p-[a-f0-9]{32}", owner):
+            owner = None
+        for kind, expected in (("skills", list), ("mcps", dict)):
+            values = data.get(kind)
+            for name in values if isinstance(values, expected) else ():
+                if isinstance(name, str):
+                    claims.setdefault((kind, name), []).append((path.stem, owner))
+    return claims
 
 
 def _origin(kind: str, detail: str | None, otype: str, oid: str | None, version: str | None, latest: str,
@@ -347,7 +341,7 @@ def _dir_stats(entry: Path) -> tuple[int | None, int | None]:
 
 def observe_skill(entry: Path, client: str, scope: str, store: str, home: Path, project: Path | None,
                   versions: dict[str, tuple[str, ...]], state: dict[str, str],
-                  include_description: bool = False) -> dict | None:
+                  include_description: bool = False, *, inspect_origin: bool = True) -> dict | None:
     """One skill directory entry, or ``None`` when it is not a skill (no ``SKILL.md``)."""
     name = entry.name
     link = entry.is_symlink()
@@ -381,10 +375,11 @@ def observe_skill(entry: Path, client: str, scope: str, store: str, home: Path, 
         return record
     if not isdir or not has_md:
         return None
-    record["origin"], record["version"], record["stale"] = _skill_origin(entry, name, versions, state, home)
-    record["dir_bytes"], record["file_count"] = _dir_stats(entry.resolve() if link else entry)
-    if record["file_count"] is None:
-        record["issues"].append("dir-too-large")
+    if inspect_origin:  # The static view never searches ancestors for Git metadata or walks the whole skill tree.
+        record["origin"], record["version"], record["stale"] = _skill_origin(entry, name, versions, state, home)
+        record["dir_bytes"], record["file_count"] = _dir_stats(entry.resolve() if link else entry)
+        if record["file_count"] is None:
+            record["issues"].append("dir-too-large")
     raw, reason = _read_bytes(skill_md, MAX_SKILL_MD)
     if raw is None:
         record["issues"].append("skill-md-too-large" if reason == "too-large" else "frontmatter-missing")
@@ -402,6 +397,8 @@ def observe_skill(entry: Path, client: str, scope: str, store: str, home: Path, 
     if meta is None:
         record["issues"].append("frontmatter-missing")
         return record
+    if not inspect_origin:
+        record["version"] = meta.get("version")
     record["frontmatter"] = {"name": meta.get("name")}
     description = meta.get("description")
     if description is None:
@@ -671,11 +668,47 @@ def overlap_hints(skills: list[dict]) -> list[dict]:
     return sorted(hints, key=lambda hint: (hint["client"], hint["names"], hint["paths"]))
 
 
-def _real(entry_path: Path | None) -> str | None:
+def file_identity(path: Path) -> str | None:
+    """Physical identity for this observation, including hard links. Never a durable selector."""
     try:
-        return str(entry_path.resolve()) if entry_path is not None else None
+        info = path.stat()
+        return "f-" + _digest(str(info.st_dev), str(info.st_ino))[:32] if info.st_ino else None
     except OSError:
         return None
+
+
+def skill_hints(skills: list[dict], real_paths: dict[str, str] | None = None) -> list[dict]:
+    """Compare user stores across clients. Neither equal bytes nor equal names prove shared ownership."""
+    groups: dict[str, list[dict]] = {}
+    for item in skills:
+        if item["scope"] == "user" and item["content_sha256"]:
+            groups.setdefault(item.get("logical_id", item["name"]), []).append(item)
+    result = []
+    for key, members in sorted(groups.items()):
+        name = members[0].get("logical_name", key)
+        clients = sorted({entry["client"] for entry in members})
+        if len(clients) < 2:
+            continue
+        ids = {entry.get("file_id") or (real_paths or {}).get(entry["path"]) for entry in members}
+        kinds = []
+        if len({entry["content_sha256"] for entry in members}) > 1:
+            kinds.append("same-name-different-content")
+        elif len(ids - {None}) > 1:
+            kinds.append("same-name-separate-copies")
+        if len({entry.get("via_symlink", entry["is_symlink"]) for entry in members}) > 1:
+            kinds.append("same-name-mixed-links")
+        for kind in kinds:
+            result.append({"kind": kind, "name": name, "clients": clients, "hint_only": True,
+                           "stores": sorted({entry["path"] for entry in members}),
+                           "refs": sorted(entry["ref"] for entry in members)})
+    return result
+
+
+def render_skill_hints(hints: list[dict]) -> list[str]:
+    labels = {"same-name-different-content": _("内容不同"), "same-name-separate-copies": _("内容相同，文件各自独立"),
+              "same-name-mixed-links": _("同时存在副本与符号链接")}
+    return [_("只读提示 [{0}] Skill {1}，{2}").format(", ".join(h["clients"]), h["name"], labels[h["kind"]])
+            for h in hints]
 
 
 def _effective(client: str, kind: str, group: list[dict]) -> dict:
@@ -851,8 +884,9 @@ def observe(home: Path, project: Path | None = None, clients: list[str] | None =
         return scope == "all" or item_scope == scope or (scope == "project" and item_scope == "local")
 
     versions = known_plugin_versions(home) if want_skills else {}
-    skill_state = _state_skill_names(home) if want_skills else {}
-    mcp_state = _state_mcp_names(home) if want_mcp else {}
+    claims = _state_claims(home) if wanted("user") else {}
+    skill_state = {name: rows[0][0] for (kind, name), rows in claims.items() if kind == "skills" and len(rows) == 1}
+    mcp_state = {name: rows[0][0] for (kind, name), rows in claims.items() if kind == "mcps" and len(rows) == 1}
     skills: list[dict] = []
     mcps: list[dict] = []
     unknown: list[dict] = []
@@ -870,10 +904,20 @@ def observe(home: Path, project: Path | None = None, clients: list[str] | None =
                 root = resolve_store(store, home, project)
                 if root is None or not wanted(item_scope):
                     continue
+                problem = core.path_problem(root, project if item_scope == "project" else None)
+                if not problem and root.exists() and not root.is_dir():
+                    problem = "not-a-directory"
+                if problem:
+                    unknown.append({"store": store, "client": client, "reason": problem})
+                    # The legacy view also reports a project alias of this client's own declared user store.
+                    if problem != "outside-root" or not wanted("user") or not any(
+                            root.resolve() == resolve_store(s["path"], home, None)
+                            for s in SKILL_DECLS[client] if s["scope"] == "user"):
+                        continue
                 for record in _scan_skill_store(client, item_scope, store, root, home, project, versions,
                                                 skill_state if decl.get("managed_by") else {}, include_description):
                     skills.append(record)
-                    real = _real(root / record["name"])
+                    real = file_identity(root / record["name"] / "SKILL.md")
                     if real:
                         real_paths[record["path"]] = real
         if want_mcp:
@@ -921,6 +965,18 @@ def observe(home: Path, project: Path | None = None, clients: list[str] | None =
         report["desktop"] = desktop_info(home, platform)
     if probes:
         report["cli"] = {client: cli_section(result, home, project) for client, result in probes.items() if client in chosen}
+    shared = []
+    for group in duplicates["skills"]:
+        # Read-only aliases on clients that explicitly rule out dedupe have no canonical copy to retire.
+        if (group["relation"] == "same-file" and client_registry.unsupported(group["client"], "dedupe")
+                and all(path.startswith("~/") for path in group["stores"])):
+            shared.append(group)
+    if shared:
+        report["shared_sources"] = shared
+        duplicates["skills"] = [group for group in duplicates["skills"] if group not in shared]
+    drift = skill_hints(skills, real_paths)
+    if drift:
+        report["skill_hints"] = drift
     if target_hints:
         report["mcp_hints"] = target_hints   # last key, present only when there is something to say
     return report
@@ -981,6 +1037,9 @@ def render_text(report: dict) -> str:
         lines.append(_("重复 [{0}] {1}（{2}）：{3}").format(
             group["client"], label, _(RELATION_TEXT[group["relation"]]), ", ".join(group["stores"]))
             + (f" — {_(RULE_TEXT.get(verdict, verdict))}" if verdict else ""))
+    for group in report.get("shared_sources", []):
+        lines.append(_("共享文件 [{0}] {1}，影响入口 {2}").format(group["client"], group["name"], ", ".join(group["stores"])))
+    lines.extend(render_skill_hints(report.get("skill_hints", [])))
     if report.get("mcp_hints"):
         lines.append(_("MCP 提示（不算重复）"))
         for hint in report["mcp_hints"]:

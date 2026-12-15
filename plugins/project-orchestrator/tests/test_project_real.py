@@ -9,6 +9,7 @@ import os
 
 os.environ["AGENTHELM_LANG"] = "zh"  # these tests assert the Chinese messages; tests/test_i18n*.py cover English
 
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -222,8 +223,13 @@ class HealthAndRepairTests(RealProjectCase):
         self.assertEqual(code, 1, "必须处理的项让退出码为 1")
         self.assertEqual(payload["data"]["findings"][0]["id"], "rebuild-index")
         code, payload = self.run_json(root, "fix", "rebuild-index", "--apply")
+        self.assertEqual(payload["data"]["results"][0]["status"], "failed", payload)
+        self.assertEqual(database.read_bytes(), b"not a database")
+        database.parent.rename(database.parent.with_name("retained"))
+        code, payload = self.run_json(root, "fix", "rebuild-index", "--apply")
         self.assertEqual(payload["data"]["results"][0]["status"], "applied", payload)
-        sqlite3.connect(database).execute("SELECT count(*) FROM files").fetchone()
+        with closing(sqlite3.connect(database)) as db:
+            db.execute("SELECT count(*) FROM files").fetchone()
         self.assertEqual(self.run_json(root, "health")[0], 0)
         self.assertEqual(tree_digest(root), before)
 
@@ -312,7 +318,7 @@ class RealMenuTests(RealProjectCase):
         (root / "work").write_text("#!/bin/sh\necho mine\n", encoding="utf-8")
         command = [sys.executable, str(AGENTHELM), "project", "--project", str(root)]
         code, text = drive(command, ["6", "n", "练习曲", "拉完第一页", "慢练 4 小节", "yes",
-                                     "2", "", "5", "1", "work", "k", "yes", "", "q"], self.env)
+                                     "2", "", "5", "check", "1", "work", "k", "yes", "", "q"], self.env)
         self.assertEqual(code, 0, text)
         self.assertIn("写入后重新读取：已建立", text)
         self.assertIn("练习曲", text.split("选择 › 2", 1)[1])
@@ -411,7 +417,8 @@ elif args[0] == "touch":
         code, payload = self.run_json(root, "health")
         self.assertIn("tools-invalid", {finding["id"] for finding in payload["data"]["findings"]})
         code, payload = self.run_json(root, "tools", "x", "--run", "--apply")
-        self.assertEqual(code, 1)
+        self.assertEqual((code, payload["error"]["code"]), (1, "tools-invalid"))
+        self.assertNotIn("没有声明", payload["error"]["message"])
 
 
 class ToolOutcomeTests(RealProjectCase):

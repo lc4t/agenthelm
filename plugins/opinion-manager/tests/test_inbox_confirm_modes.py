@@ -51,6 +51,18 @@ class ConfirmModeTests(unittest.TestCase):
             for mode in ("digest", "quiet"):
                 self.assertNotIn("inbox present", protocol(language, mode), "the user-initiated ask records the shown snapshot itself")
 
+    def test_skill_and_brief_require_explicit_acceptance_of_the_same_shown_candidates(self) -> None:
+        skill = (RUNTIME.parent / "skills/opinion-manager/SKILL.md").read_text(encoding="utf-8")
+        self.assertNotIn("at task completion to confirm", skill)
+        self.assertNotIn("任务完成时集中", skill)
+        self.assertIn("inbox brief", skill)
+        for language, phrase in (("zh", "已展示全文且用户明确采纳的同一候选"),
+                                 ("en", "same candidates shown in full and explicitly accepted")):
+            for text in [protocol(language, mode) for mode in ("ask", "digest", "quiet")] + ([skill] if language == "zh" else []):
+                self.assertIn(phrase, text)
+                self.assertLess(text.index("--apply --shown"), text.index("needs-confirmation"))
+                self.assertIn("--apply --confirm <preview.confirmation_sha256>", text)
+
     def test_options_reach_the_ask_text(self) -> None:
         text = protocol("zh", "ask", cooldown=6, limit=2)
         self.assertIn("--cooldown-hours 6", text)

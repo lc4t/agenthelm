@@ -9,6 +9,7 @@ Writes are always opt-in through ``apply=True`` and collisions fail closed.
 from __future__ import annotations
 
 import argparse
+import errno
 import getpass
 import hashlib
 import json
@@ -26,6 +27,9 @@ from pathlib import Path
 from typing import Any, Iterable
 
 
+INTERFACE_REQUIRES = (("agent-pack.native-sync", "call", 2, 2),)
+
+NO_CONFIRMATION = object()  # An explicit null cannot authorize an unbound call.
 AGENT_PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
 AGENT_PLUGIN_MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
 PROJECT_PROFILE_NAMESPACE = "moe.sakanano.agent-pack"
@@ -99,6 +103,28 @@ PLUGIN_FIELDS = {
 
 class AgentPackError(RuntimeError):
     """A user-actionable configuration or transfer error."""
+
+
+class NativeInterfaceError(AgentPackError):
+    """The installed runtime cannot safely use the native interfaces."""
+
+
+def require_native_interfaces(caller: str) -> None:
+    """Check this installation, including cached modules in a long-running service, before native work."""
+    from i18n_agent_pack import _
+    try:
+        import agent_pack_interfaces as contracts
+        directory = Path(__file__).resolve().parent
+        if Path(contracts.__file__).resolve().parent != directory or Path(caller).resolve().parent != directory:
+            raise ValueError("different runtime copy")
+        roles = {"agent_pack_config", contracts.PROVIDER, "agent_pack_native_ownership", "agent_pack_mcp_move",
+                 "agent_pack_native_upgrade", "agent_pack_sync_scope", Path(caller).stem}
+        supplied, required = contracts.inspect_runtime(directory, modules=roles, active=True)
+        problems = contracts.range_problems(supplied, required)
+        if problems:
+            raise ValueError(problems[0])
+    except (ImportError, AttributeError, OSError, TypeError, ValueError, SyntaxError, RuntimeError) as exc:
+        raise NativeInterfaceError(_("原生接口不兼容，请从同一安装重新加载 agent-pack。{0}").format(exc)) from exc
 
 
 @dataclass(frozen=True)
@@ -260,10 +286,50 @@ def _write_json_atomic(path: Path, value: dict[str, Any], *, mode: int = 0o644) 
             handle.flush()
             os.fsync(handle.fileno())
         os.chmod(temp, mode)
+        from agent_pack_guard import before_replace
+        before_replace(path)
         os.replace(temp, path)
     finally:
         if temp.exists():
             temp.unlink()
+
+
+def project_id(root: Path) -> str:
+    """Local identity of a selected directory, independent of Profile, display name and legacy package slug."""
+    return "p-" + hashlib.sha256(os.fsencode(root.expanduser().resolve(strict=True))).hexdigest()[:32]
+
+
+def path_problem(path: Path, boundary: Path | None = None) -> str | None:
+    """Missing optional stores are normal. A dangling link (including a parent) is not."""
+    try:
+        try:
+            target = path.resolve(strict=True)
+        except FileNotFoundError:
+            for part in (path, *path.parents):
+                if part.is_symlink():
+                    part.resolve(strict=True)
+                    break
+                if part.exists():
+                    break
+            return None
+        if boundary is not None and not target.is_relative_to(boundary.resolve(strict=True)):
+            return "outside-root"
+    except FileNotFoundError:
+        return "broken-symlink"
+    except RuntimeError:  # pathlib reports cycles this way before Python 3.13
+        return "symlink-loop"
+    except OSError as exc:
+        return "symlink-loop" if exc.errno == errno.ELOOP else "unreadable"
+    return None
+
+
+def _check_skill_path(path: Path, boundary: Path, *, directory: bool = False) -> None:
+    problem = path_problem(path, boundary)
+    if not problem and directory and path.exists() and not path.is_dir():
+        problem = "not-a-directory"
+    if problem:
+        # Never compare an incomplete authority with an installed package as if it were empty.
+        raise AgentPackError(f"invalid Skill path ({problem}): {path.name}")
 
 
 def _contained(root: Path, candidate: Path) -> Path:
@@ -294,13 +360,15 @@ def _user_credential_path(value: str) -> tuple[str, Path]:
     return name, user_credentials_dir() / name
 
 
-def _resolve_profile_paths(root: Path, values: Any, defaults: list[str]) -> tuple[Path, ...]:
+def _resolve_profile_paths(root: Path, values: Any, defaults: list[str], *, skills: bool = False) -> tuple[Path, ...]:
     raw_values = values if isinstance(values, list) else defaults
     paths: list[Path] = []
     for value in raw_values:
         if not isinstance(value, str) or not value.strip():
             raise AgentPackError("project profile paths must be non-empty strings")
         candidate = root / value
+        if skills:
+            _check_skill_path(candidate, root, directory=True)
         _contained(root, candidate.parent if not candidate.exists() else candidate)
         paths.append(candidate)
     return tuple(paths)
@@ -332,7 +400,7 @@ def load_project_layout(project: Path) -> ProjectLayout:
 
     plugin_roots = _resolve_profile_paths(root, config.get("plugin_roots"), [".agents"])
     plugin_dirs = _resolve_profile_paths(root, config.get("plugin_dirs"), [])
-    skill_roots = _resolve_profile_paths(root, config.get("skill_roots"), [".agents/skills"])
+    skill_roots = _resolve_profile_paths(root, config.get("skill_roots"), [".agents/skills"], skills=True)
     mcp_sources = _resolve_profile_paths(root, config.get("mcp_sources"), [".agents/mcp.json"])
     native_mcp_sources = _resolve_profile_paths(root, config.get("native_mcp_sources"), [])
     credential_value = config.get("credential_env_file")
@@ -512,7 +580,7 @@ def _portable_mcp(name: str, raw: Any) -> McpRecord:
     return McpRecord(name, item, "", not issues, tuple(issues))
 
 
-def _inventory_plugin(plugin_root: Path, source: str) -> Inventory:
+def _inventory_plugin(plugin_root: Path, source: str, *, project_root: Path | None = None) -> Inventory:
     inventory = Inventory(source=source)
     try:
         manifest, manifest_issues = validate_plugin_manifest(plugin_root)
@@ -528,11 +596,17 @@ def _inventory_plugin(plugin_root: Path, source: str) -> Inventory:
     inventory.issues.extend(manifest_issues)
 
     skills_root = plugin_root / "skills"
-    if skills_root.is_dir() and not skills_root.is_symlink():
+    boundary = project_root or plugin_root
+    _check_skill_path(skills_root, boundary, directory=True)
+    if skills_root.is_dir():
         for child in sorted(skills_root.iterdir(), key=lambda item: item.name):
-            if child.name.startswith(".") or not child.is_dir():
+            if child.name.startswith("."):
+                continue
+            _check_skill_path(child, boundary)
+            if not child.is_dir():
                 continue
             skill_file = child / "SKILL.md"
+            _check_skill_path(skill_file, boundary)
             issues: list[str] = []
             if not SKILL_NAME_RE.fullmatch(child.name):
                 issues.append("non-portable skill directory name")
@@ -577,7 +651,7 @@ def inventory_project(project: Path) -> Inventory:
         if (plugin_root / "plugin.json").is_file():
             resolved = plugin_root.resolve()
             visited_plugins.add(resolved)
-            _merge_inventory(inventory, _inventory_plugin(plugin_root, inventory.source))
+            _merge_inventory(inventory, _inventory_plugin(plugin_root, inventory.source, project_root=layout.root))
     for plugin_dir in layout.plugin_dirs:
         if not plugin_dir.is_dir() or plugin_dir.is_symlink():
             continue
@@ -586,14 +660,18 @@ def inventory_project(project: Path) -> Inventory:
                 resolved = child.resolve()
                 if resolved not in visited_plugins:
                     visited_plugins.add(resolved)
-                    _merge_inventory(inventory, _inventory_plugin(child, inventory.source))
+                    _merge_inventory(inventory, _inventory_plugin(child, inventory.source, project_root=layout.root))
 
     known_skill_paths = {Path(item.path).resolve() for item in inventory.skills}
     for skill_root in layout.skill_roots:
-        if not skill_root.is_dir() or skill_root.is_symlink():
+        if not skill_root.is_dir():
             continue
         for child in sorted(skill_root.iterdir(), key=lambda item: item.name):
-            if not child.is_dir() or not (child / "SKILL.md").is_file():
+            _check_skill_path(child, layout.root)
+            if not child.is_dir():
+                continue
+            _check_skill_path(child / "SKILL.md", layout.root)
+            if not (child / "SKILL.md").is_file():
                 continue
             resolved = child.resolve()
             if resolved in known_skill_paths:
@@ -710,8 +788,10 @@ def _marketplace_records_json(base: Path) -> list[Path]:
         records = {}
     for entries in records.values() if isinstance(records, dict) else ():
         for entry in entries if isinstance(entries, list) else ():
-            path = Path(str(entry.get("installPath", "")))
-            if (path / "plugin.json").is_file():
+            if not isinstance(entry, dict) or not isinstance(entry.get("installPath"), str):
+                continue
+            path = Path(entry["installPath"])
+            if path.is_absolute() and ".." not in path.parts and (path / "plugin.json").is_file():
                 found.append(path)
     return found
 
@@ -1775,6 +1855,8 @@ def reconcile_project(
     only: Iterable[str] | None = None,
     replace_mcp: bool = False,
     replace_skills: bool = False,
+    expect_plan: str | object = NO_CONFIRMATION,
+    verify_legacy: bool = False,
     scope: str = "all",
     project_store: str = "local",
 ) -> dict[str, Any]:
@@ -1790,13 +1872,18 @@ def reconcile_project(
     ``replace`` and ``reset_overrides`` only apply there.
     """
     if client in _registry().ids_with_sync("native-package"):
+        require_native_interfaces(__file__)
         import agent_pack_native_package  # noqa: PLC0415 - shipped next to this file
 
         return agent_pack_native_package.sync_project(
             project, home=home, apply=apply, replace=replace, reset_overrides=reset_overrides,
             recovery_root=recovery_root, retire_skills=retire_skills, retire_plugins=retire_plugins,
             retire_only=retire_only, only=only, replace_mcp=replace_mcp, replace_skills=replace_skills,
-            scope=scope, project_store=project_store, client=client)
+            scope=scope, project_store=project_store, client=client, expect_plan=expect_plan, verify_legacy=verify_legacy)
+    if verify_legacy:
+        raise AgentPackError("--verify-legacy requires native-package sync")
+    if expect_plan is not NO_CONFIRMATION:
+        raise AgentPackError("--expect-plan requires native-package sync")
     if client in _registry().ids_with_sync("plugin-install"):
         import agent_pack_cli_install  # noqa: PLC0415 - shipped next to this file
 
@@ -1982,13 +2069,15 @@ def sync_project(
     only: Iterable[str] | None = None,
     replace_mcp: bool = False,
     replace_skills: bool = False,
+    expect_plan: str | object = NO_CONFIRMATION,
+    verify_legacy: bool = False,
     scope: str = "all",
     project_store: str = "local",
 ) -> dict[str, Any]:
     return reconcile_project(project, client, home=home, apply=apply, replace=replace,
                              reset_overrides=reset_overrides, recovery_root=recovery_root,
                              only=only, replace_mcp=replace_mcp, replace_skills=replace_skills, scope=scope,
-                             project_store=project_store)
+                             project_store=project_store, expect_plan=expect_plan, verify_legacy=verify_legacy)
 
 
 def _project_scope_skips(layout: ProjectLayout, authority: Inventory, client: str) -> list[dict[str, str]]:
@@ -2072,6 +2161,7 @@ def client_drift(project: Path, client: str, home: Path | None = None) -> dict[s
     Same-name MCP servers configured by hand in the client are listed as native.
     """
     if client in _registry().ids_with_sync("native-package"):
+        require_native_interfaces(__file__)
         import agent_pack_native_package  # noqa: PLC0415 - shipped next to this file
 
         report = agent_pack_native_package.drift(project, home, client=client)
@@ -2253,7 +2343,12 @@ def doctor(project: Path, clients: Iterable[str] = (), home: Path | None = None)
                             + (f" ({'; '.join(reasons)})" if reasons else ""))
             reports[client] = {"client": client, "compared": False}
             continue
-        report = client_drift(layout.root, client, home)
+        try:
+            report = client_drift(layout.root, client, home)
+        except NativeInterfaceError as exc:
+            reports[client] = {"client": client, "compared": False, "in_sync": False, "error": str(exc)}
+            issues.append(f"{client}: {exc}")
+            continue
         reports[client] = report
         if "cli" in (_registry().get(client) or {}).get("detect", {}):   # advisory: what the client's own plugin list says
             report["cli"], notes = _cli_doctor(client, home or Path.home())
@@ -2310,6 +2405,18 @@ def _print(value: dict[str, Any], output: str) -> None:
                      + agent_pack_sync_scope.skipped_lines(value)):
             print(line)
         value = {**value, "operations": []}
+    if value.get("upgrade"):
+        print(f"{value['project_root']} [{value['project_id']}] -> {value['state_file']}")
+    from i18n_agent_pack import _  # noqa: PLC0415 - shipped next to this file
+
+    if "complete" in value:
+        print(f"complete: {str(value['complete']).lower()}")
+    for name, place in value.get("unverified_mcps", {}).items():
+        print(_("归属待核实 MCP {0} [{1}]").format(name, place))
+    for name, place in value.get("unverified_skills", {}).items():
+        print(_("归属待核实 Skill {0} [{1}]").format(name, place))
+    if value.get("plan_digest") and not value.get("applied") and not value.get("ownership_conflict"):
+        print(f"--apply --expect-plan {value['plan_digest']}")
     for operation in value.get("operations", []):
         target = operation.get("to") or operation.get("from", "")
         print(f"- {operation['action']}: {operation.get('name', '')} -> {target}")
@@ -2322,6 +2429,8 @@ def _print(value: dict[str, Any], output: str) -> None:
 
 
 def _add_scope_arguments(parser: argparse.ArgumentParser) -> None:
+    from i18n_agent_pack import _
+
     parser.add_argument("--scope", choices=("user", "project", "all"), default="all",
                         help="claude: act on the user-level entries only (user), the entries the project declares "
                              "project-level only (project), or both (all, default). Combines with --only")
@@ -2332,12 +2441,18 @@ def _add_scope_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--only", action="append", default=[], metavar="TYPE",
                         help="claude: sync only these types (repeat or comma separate): mcp, skills, plugins; "
                              "default is all. plugins = the package and its install record. Other types are left untouched")
+    parser.add_argument("--verify-legacy", action="store_true",
+                        help=_("单独核实旧版原生记录。应用时必须同时传 --apply 和 --expect-plan"))
+    parser.add_argument("--expect-plan", default=NO_CONFIRMATION,
+                        metavar="DIGEST",
+                        help=_("替换 Claude 原生同步冲突时必填。已核对含替换选项的预览时，沿用原参数加 --apply --expect-plan DIGEST，"
+                               "DIGEST 取自本次 plan_digest。无冲突的正常更新无需摘要"))
+    parser.add_argument("--replace", action="store_true",
+                        help=_("授权替换所选范围内的 Claude Skill 和 MCP 冲突或重装缺失的旧版未核实目标。仅重装缺项无需摘要"))
     parser.add_argument("--replace-mcp", action="store_true",
-                        help="claude: replace only conflicting user-scope MCP entries this package did not install "
-                             "(--replace covers every type)")
+                        help=_("仅授权替换用户或项目范围内的 Claude MCP 冲突或重装缺失的旧版未核实 MCP"))
     parser.add_argument("--replace-skills", action="store_true",
-                        help="claude: replace only conflicting user-level Skills this package did not install; they "
-                             "apply to every project (--replace covers every type)")
+                        help=_("仅授权替换用户或项目范围内的 Claude Skill 冲突或重装缺失的旧版未核实 Skill。用户级变更影响所有项目"))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -2372,8 +2487,6 @@ def build_parser() -> argparse.ArgumentParser:
     sync_parser.add_argument("--client", choices=agent_pack_clients.sync_client_ids(), required=True)
     sync_parser.add_argument("--home", type=Path)
     sync_parser.add_argument("--apply", action="store_true")
-    sync_parser.add_argument("--replace", action="store_true",
-                             help="claude: also replace Skills / MCP entries this package did not install")
     sync_parser.add_argument("--reset-overrides", action="store_true",
                              help="claude: drop local credential values (headers / env) instead of keeping them")
     sync_parser.add_argument("--recovery-root", type=Path)
@@ -2394,8 +2507,6 @@ def build_parser() -> argparse.ArgumentParser:
     reconcile_parser = sub.add_parser("reconcile")
     reconcile_parser.add_argument("--project", type=Path, default=Path.cwd())
     reconcile_parser.add_argument("--client", choices=agent_pack_clients.sync_client_ids(), required=True)
-    reconcile_parser.add_argument("--replace", action="store_true",
-                                  help="claude: also replace Skills / MCP entries this package did not install")
     reconcile_parser.add_argument("--reset-overrides", action="store_true",
                                   help="claude: drop local credential values (headers / env) instead of keeping them")
     reconcile_parser.add_argument("--home", type=Path)
@@ -2436,7 +2547,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.project, args.client, home=args.home, apply=args.apply, replace=args.replace,
                 reset_overrides=args.reset_overrides, recovery_root=args.recovery_root,
                 only=args.only, replace_mcp=args.replace_mcp, replace_skills=args.replace_skills,
-                scope=args.scope, project_store=args.project_store,
+                scope=args.scope, project_store=args.project_store, expect_plan=args.expect_plan, verify_legacy=args.verify_legacy,
             )
         elif args.command == "bootstrap":
             result = install_plugin(
@@ -2463,7 +2574,7 @@ def main(argv: list[str] | None = None) -> int:
                 replace=args.replace,
                 reset_overrides=args.reset_overrides,
                 only=args.only, replace_mcp=args.replace_mcp, replace_skills=args.replace_skills,
-                scope=args.scope, project_store=args.project_store,
+                scope=args.scope, project_store=args.project_store, expect_plan=args.expect_plan, verify_legacy=args.verify_legacy,
             )
         _print(result, args.output)
         return 0 if result.get("ok", True) else 1

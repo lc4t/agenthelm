@@ -16,9 +16,9 @@ or removed, entries the user added are never touched. Local credential values
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import tempfile
@@ -27,8 +27,17 @@ from pathlib import Path
 from typing import Any, Iterable
 
 import agent_pack_config as core
+import agent_pack_guard as guard
+import agent_pack_ext_common as ext
 import agent_pack_mcp_json as mcp_json
 import agent_pack_sync_scope as scoping
+import agent_pack_native_ownership as evidence
+import agent_pack_native_upgrade as legacy
+from i18n_agent_pack import _
+
+INTERFACE_PROVIDES = (("agent-pack.native-sync", 2), ("agent-pack.native-state", 2))
+INTERFACE_REQUIRES = (("agent-pack.native-state", "read", 2, 2),
+                      ("agent-pack.native-state", "write", 2, 2))
 
 OVERRIDE_CONTAINERS = ("headers", "env")
 STATE_SCHEMA = 1
@@ -118,6 +127,14 @@ def _compose_package(existing: Path, built: Path, only: frozenset[str], scratch:
     return composed
 
 
+def require_receipt_format(receipt) -> None:
+    """Check the outer file before any nested receipt can be used to write it back."""
+    if receipt.raw is not None:
+        schema = receipt.object().get("schema_version")
+        if type(schema) is not int or schema != STATE_SCHEMA:
+            raise guard.Changed("invalid-state")
+
+
 def state_path(home: Path, name: str) -> Path:
     return home / ".claude" / "agent-pack" / "state" / f"{name}.json"
 
@@ -171,17 +188,6 @@ def classify_mcp(rendered: dict[str, Any], current: Any, *, reset: bool = False)
 
 
 # ---------------------------------------------------------------- reading the client
-
-def _read_state(home: Path, name: str) -> dict[str, Any]:
-    path = state_path(home, name)
-    if not path.is_file() or path.is_symlink():
-        return {}
-    try:
-        data = core._read_json(path)
-    except core.AgentPackError:
-        return {}
-    return data if data.get("schema_version") == STATE_SCHEMA else {}
-
 
 def _read_config(home: Path, client: str | None = None) -> dict[str, Any]:
     path = user_config(home, client)
@@ -250,7 +256,7 @@ def local_section(config: dict[str, Any], root: Path) -> tuple[str | None, dict[
     ``projects`` -> path -> ``mcpServers`` objects is a ``problem`` and nothing is written there.
     """
     projects = config.get("projects")
-    if projects is None:
+    if "projects" not in config:
         return str(root), {}, None
     if not isinstance(projects, dict):
         return None, {}, LOCAL_UNRECOGNIZED
@@ -259,9 +265,7 @@ def local_section(config: dict[str, Any], root: Path) -> tuple[str | None, dict[
             section = projects[key]
             if not isinstance(section, dict):
                 return None, {}, LOCAL_UNRECOGNIZED
-            servers = section.get(_root_key())
-            if servers is None:
-                return key, {}, None
+            servers = section.get(_root_key(), {})
             return (key, servers, None) if isinstance(servers, dict) else (None, {}, LOCAL_UNRECOGNIZED)
     return str(root.resolve()), {}, None
 
@@ -426,7 +430,9 @@ def plan_project(project: Path, home: Path, *, built: Path, reset_overrides: boo
                  retire_skills: Iterable[str] = (), retire_plugins: Iterable[str] = (),
                  retire_only: bool = False, only: frozenset[str] = frozenset(SYNC_TYPES),
                  package_tree: Path | None = None, scope: str = "all",
-                 project_store: str = "local", client: str | None = None) -> dict[str, Any]:
+                 project_store: str = "local", client: str | None = None,
+                 replace_mcp: bool = False, replace_skills: bool = False, verify_legacy: bool = False,
+                 diagnostic: bool = False) -> dict[str, Any]:
     """Every change a Claude sync would make, without writing; conflicts are listed, not raised.
 
     ``only`` limits the sync to those types (#68): ``plugins`` is the package and its install record,
@@ -447,23 +453,108 @@ def plan_project(project: Path, home: Path, *, built: Path, reset_overrides: boo
     authority = core.inventory_project(layout.root)
     name = core._package_name(layout.root)
     package, record = package_root(home, name), record_path(home, name, client)
-    state = _read_state(home, name)
-    config = _read_config(home, client)
+    try:
+        primary = state_path(home, name)
+        owner = guard.capture(primary)
+        require_receipt_format(owner)
+        scoped = False
+        # A project-only operation never borrows another project's carrier or changes its state.
+        alternate = guard.capture(evidence.project_record(primary, layout.root))
+        nested = {}
+        if scope == "project" and not (retire_skills or retire_plugins):
+            previous = owner.object()
+            other = previous.get("project_id")
+            if other and other != core.project_id(layout.root):
+                nested = evidence.project_receipt(previous, core.project_id(layout.root))
+                if nested and alternate.raw is not None:
+                    raise guard.Changed("duplicate-state")
+            if alternate.raw is not None or (previous.get("package") == name and evidence.valid_id(other)
+                                              and other != core.project_id(layout.root) and not nested):
+                if other == core.project_id(layout.root):
+                    raise guard.Changed("duplicate-state")
+                scoped, owner = True, alternate
+                require_receipt_format(owner)
+        elif alternate.raw is not None:
+            raise core.AgentPackError(ownership_message(name, "project-mismatch"))
+    except (ValueError, OSError, RuntimeError) as exc:
+        raise core.AgentPackError(ownership_message(name, "invalid-state")) from exc
+    try:
+        state = nested or owner.object()
+        ownership_conflict = evidence.state_problem(owner, state, name, layout.root)
+    except (ValueError, RuntimeError):
+        ownership_conflict = "invalid-state"
+    historical = legacy.update_observations(state, layout.root) if ownership_conflict == "legacy-state" else {}
+    if ownership_conflict and ownership_conflict != "legacy-state":
+        state = {}  # Read-only drift checks do not attribute entries by slug.
+    try:
+        config_input = guard.capture(user_config(home, client))
+        config = config_input.object() if config_input.raw else {}
+    except (ValueError, RuntimeError, OSError) as exc:
+        raise core.AgentPackError(f"unsafe or invalid JSON: {user_config(home, client)}") from exc
+    if not isinstance(config.get(_root_key(client), {}), dict):
+        raise core.AgentPackError(f"{_root_key(client)} must be an object: {config_input.path}")
+    inputs_used = {"config": config_input, "state": owner}
     existing = config.get(_root_key(client), {})
     old_target = _link_target(record)
     legacy_root = old_target if old_target is not None and not _inside(old_target, package) else None
+
+    installation = evidence.Installation(state)
+    installed = installation.capture(package)
+    linked = installation.capture(record)
+    upgrade = None
+    previous = owner.raw is not None and "installation" not in state and state.get("updated_at")
+    external = legacy_root if owner.raw is None and installed is None and not scoped else None
+    if diagnostic and previous and ownership_conflict in (None, "legacy-state"):
+        # Identity review needs an actual historical store. The ordinary write default stays local.
+        places = {v for v in _state_scopes(state, "mcps").values() if v in evidence.PROJECT_STORES}
+        if places == {"project:file"}:
+            project_store = "file"
+    if (previous or external) and ownership_conflict in (None, "legacy-state"):
+        try:
+            upgrade = legacy.inspect(layout, home, name, state, installation, built, config, package,
+                                     record, external, scope, project_store, only, replace_mcp, replace_skills,
+                                     verify_legacy)
+        except (OSError, ValueError, TypeError, RuntimeError, core.AgentPackError):
+            ownership_conflict = "legacy-install" if external else ownership_conflict or "installation-drift"
+        else:
+            ownership_conflict = None
+            state = upgrade.state
+            installation.before = state["installation"]
+            installation.after = dict(installation.before)
+            inputs_used.update(upgrade.files)
+    elif nested:
+        upgrade = legacy.Upgrade(state, "project-update", set(evidence.project_entries(state)), {})
+    elif scoped:
+        if state.get("skills") or state.get("mcps") or installation.before.keys() & {"package", "record"}:
+            ownership_conflict = "invalid-state"
+    elif not ownership_conflict:
+        if owner.raw is None:
+            if legacy_root is not None and installed is None:
+                ownership_conflict = "legacy-install"
+            elif installed or linked or evidence.references_carrier(home, package, record, config, _references):
+                ownership_conflict = "missing-state"
+        elif ((installed or "package" in installation.before) and not installation.owned("package", package)
+              or (linked or "record" in installation.before) and not installation.owned("record", record)):
+            ownership_conflict = "installation-drift"
+    if ownership_conflict:
+        state = {}
+    if not ownership_conflict and only != frozenset(SYNC_TYPES) and not retire_only and scope != "project":
+        try:
+            package_tree = _compose_package(package, built, only, built.parent)
+            installation.check(package)
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise core.AgentPackError("Cannot verify native package during partial sync") from exc
 
     desired_skills = {child.name for child in (built / "skills").iterdir()
                       if child.is_dir() and (child / "SKILL.md").is_file()} if (built / "skills").is_dir() else set()
     desired_mcps = _render_package_mcps(built, home, name)
     excluded = sorted(item.name for item in authority.mcps
                       if item.portable and not core._mcp_allowed(layout, item.name, client))
-    mcp_places = _state_scopes(state, "mcps")
+    project_entries = evidence.project_entries(state)
     # Project-level entries are recorded only under ``scopes`` (never in the pre-existing ``skills`` / ``mcps`` keys,
     # which an older runtime reads as user-level ownership), so those two keys are user-level ownership only.
-    owned_project_mcps = {server for server, place in mcp_places.items() if place != "user"}
+    owned_project_mcps = {server for _, server in project_entries}
     owned_mcps = set(state.get("mcps", {}))
-    owned_mcps |= {server for server, entry in existing.items() if _references(entry, record)}
     skill_places = _state_scopes(state, "skills")
     owned_project_skills = {item for item, place in skill_places.items() if place != "user"}
     owned_skills = set(state.get("skills", []))   # the pre-existing key is user-level ownership only
@@ -473,8 +564,32 @@ def plan_project(project: Path, home: Path, *, built: Path, reset_overrides: boo
     # Scope fields appear only once the project declares a scope (or --scope is given); older output is unchanged.
     aware = bool(project_skills or project_mcps or layout.mcp_scope or layout.skill_scope
                  or layout.default_scope != "user" or owned_project_skills or owned_project_mcps) or scope != "all"
-    do_user, do_project = scope != "project", scope != "user"
+    targeted = upgrade is not None and upgrade.mode == "project-update"
+    do_user, do_project = scope != "project" and not targeted, scope != "user"
 
+    # Removing a declaration must not break a retained personal link into the old carrier.
+    if do_user and installed and "skills" in only and not retire_only:
+        for skill, place in state.get("unverified_skills", {}).items():
+            path = home / ".claude/skills" / skill
+            if place != "user" or skill in desired_skills or not installation.capture(path):
+                continue
+            source = package / "skills" / skill
+            if source.is_dir() and not source.is_symlink() and _link_target(path) == source:
+                if package_tree == built:
+                    package_tree = _compose_package(package, built, only, built.parent / "retained")
+                shutil.copytree(source, package_tree / "skills" / skill, symlinks=True)
+                installation.check(package)
+
+    if do_user and installed and "mcp" in only and not retire_only:
+        for relative in legacy.retained_runtime(state, config, layout, record, package, built):
+            if package_tree == built:
+                package_tree = _compose_package(package, built, only, built.parent / "retained")
+            target = package_tree / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(package / relative, target)
+            installation.check(package)
+
+    carrier_pending = []
     operations: list[dict[str, Any]] = []
     conflicts: list[str] = []
     overrides: list[dict[str, Any]] = []
@@ -490,13 +605,14 @@ def plan_project(project: Path, home: Path, *, built: Path, reset_overrides: boo
     project_skill_places: dict[str, str] = {}
     retired_project_skills: set[str] = set()
     retired_user_skills: set[str] = set()
+    unowned_skills: set[str] = set()
     if not retire_only:
         # The package is the carrier of the other two types, so a partial sync still installs it (composed
         # from what is installed plus the selected parts); the record link follows the package.
         if not do_user:
             pass
-        elif package.exists() and not package.is_symlink():
-            same = core._tree_fingerprint(package) == core._tree_fingerprint(package_tree)
+        elif installed and not package.is_symlink():
+            same = installed.content == guard.tree(package_tree).content
             operations.append({"action": "keep-package" if same else "replace-package", "name": name, "to": str(package)})
         else:
             operations.append({"action": "install-package", "name": name, "to": str(package)})
@@ -512,14 +628,20 @@ def plan_project(project: Path, home: Path, *, built: Path, reset_overrides: boo
 
         skills_root = home / ".claude" / "skills"
         for skill in sorted((desired_skills - project_skills) if sync_skills and do_user else ()):
+            if state.get("unverified_skills", {}).get(skill, "user") != "user":
+                skipped.append({"kind": "skill", "name": skill, "client": client, "reason": "legacy-other-store"})
+                unowned_skills.add(skill)
+                continue
             path, target = skills_root / skill, package / "skills" / skill
             link = _link_target(path)
-            ours = skill in owned_skills or (link is not None and (
-                _inside(link, package) or (legacy_root is not None and _inside(link, legacy_root))))
-            if not path.exists() and not path.is_symlink():
+            found = installation.capture(path)
+            ours = skill in owned_skills and installation.owned(f"user:{skill}", path)
+            if found is None:
                 action = "link-skill"
             elif link is not None and link == target:
                 action = "keep-skill"
+                if not ours:
+                    unowned_skills.add(skill)
             elif ours:
                 action = "relink-skill"
             else:
@@ -528,28 +650,29 @@ def plan_project(project: Path, home: Path, *, built: Path, reset_overrides: boo
             operations.append({"action": action, "name": skill, "to": str(path)})
         for skill in sorted(owned_skills - desired_skills if sync_skills and do_user else ()):
             path = skills_root / skill
-            if path.is_symlink() or path.exists():
+            if installation.capture(path):
+                if not installation.owned(f"user:{skill}", path):
+                    ownership_conflict = ownership_conflict or "skill-drift"
                 operations.append({"action": "remove-skill", "name": skill, "from": str(path)})
-        if sync_skills and do_user and legacy_root is not None and skills_root.is_dir():
-            for path in sorted(skills_root.iterdir()):
-                link = _link_target(path)
-                if (path.name not in desired_skills and path.name not in owned_skills and link is not None
-                        and _inside(link, legacy_root)):
-                    operations.append({"action": "remove-skill", "name": path.name, "from": str(path)})
 
         for server, rendered in (desired_mcps.items() if sync_mcps and do_user else ()):
             if server in project_mcps:
                 continue
+            if state.get("unverified_mcps", {}).get(server, "user") != "user":
+                skipped.append({"kind": "mcp", "name": server, "client": client, "reason": "legacy-other-store"})
+                continue
             state_name, entry, kept = classify_mcp(rendered, existing.get(server), reset=reset_overrides)
-            if state_name == "differ":
-                if server in owned_mcps:
+            managed = installation.owns_mcp("user", server, existing.get(server), state.get("mcps", {}).get(server))
+            if state_name == "differ" or (state_name == "add" and server in existing):
+                if managed:
                     state_name = "update"
                 else:
                     state_name = "conflict"
                     conflicts.append(f"mcp {server}: {user_config(home, client)}")
             if kept:
                 overrides.append({"name": server, "keys": kept})
-            operations.append({"action": f"{state_name}-mcp", "name": server, "keys": kept, "_entry": entry})
+            operations.append({"action": f"{state_name}-mcp", "name": server, "keys": kept, "_entry": entry,
+                               "_managed": managed})
         for server in sorted(owned_mcps - set(desired_mcps) if sync_mcps and do_user else ()):
             if server in existing:
                 operations.append({"action": "remove-mcp", "name": server,
@@ -565,6 +688,9 @@ def plan_project(project: Path, home: Path, *, built: Path, reset_overrides: boo
         elif not _writable(skills_dir):
             skills_problem = "target-not-writable"
         for skill in sorted(project_skills if sync_skills else ()):
+            if state.get("unverified_skills", {}).get(skill) == "user":
+                skipped.append({"kind": "skill", "name": skill, "client": client, "reason": "legacy-other-store"})
+                continue
             path, source = skills_dir / skill, skill_sources.get(skill)
             base = {"name": skill, "to": str(path), "scope": "project", "store": scoping.PROJECT_SKILLS}
             reason = skills_problem or (None if source is not None and _inside(source, layout.root)
@@ -574,10 +700,12 @@ def plan_project(project: Path, home: Path, *, built: Path, reset_overrides: boo
                 skipped.append({"kind": "skill", "name": skill, "client": client, "reason": reason})
                 continue
             rel = os.path.relpath(source, skills_dir)
-            existing_here = path.is_symlink() or path.exists()
-            ours_here = skill in owned_project_skills
+            if mode == "copy":
+                installation.capture(source.resolve(strict=True))
+            existing_here = installation.capture(path)
+            ours_here = skill in owned_project_skills and installation.owned(f"project:{skill}", path)
             if mode == "link":
-                if not existing_here:
+                if existing_here is None:
                     action = "link-project-skill"
                 elif path.is_symlink() and (os.readlink(path) == rel or _link_target(path) == source):
                     action = "keep-project-skill"
@@ -586,10 +714,10 @@ def plan_project(project: Path, home: Path, *, built: Path, reset_overrides: boo
                 else:
                     action = "conflict-project-skill"
             else:
-                if not existing_here:
+                if existing_here is None:
                     action = "copy-project-skill"
                 elif (not path.is_symlink() and path.is_dir()
-                      and core._tree_fingerprint(path) == core._tree_fingerprint(source)):
+                      and existing_here.content == guard.tree(built / "skills" / skill).content):
                     action = "keep-project-skill"
                 elif ours_here:
                     action = "refresh-project-skill"
@@ -598,8 +726,11 @@ def plan_project(project: Path, home: Path, *, built: Path, reset_overrides: boo
             if action == "conflict-project-skill":
                 conflicts.append(f"project-skill {skill}: {path}")
             operations.append({"action": action, **base, "mode": mode, "_source": source,
-                               **({"target": rel} if mode == "link" else {})})
-            project_skill_places[skill] = f"project:{mode}"
+                               **({"target": rel} if mode == "link" else {
+                                   "_resolved": source.resolve(strict=True),
+                                   "_content": guard.tree(built / "skills" / skill).content})})
+            if action != "keep-project-skill" or ours_here:
+                project_skill_places[skill] = f"project:{mode}"
         if sync_skills and service and any(item.get("mode") == "copy" for item in operations):
             degraded.append({"kind": "skill", "mode": "copy", "reason": "sync-folder", "service": service.get("id")})
         for skill in sorted((owned_project_skills - project_skills) if sync_skills else ()):
@@ -609,6 +740,8 @@ def plan_project(project: Path, home: Path, *, built: Path, reset_overrides: boo
             moved_user = skill in desired_skills and do_user   # declared user-level now: the project copy is retired
             if skill in desired_skills and not do_user:
                 continue
+            if not installation.owned(f"project:{skill}", path):
+                ownership_conflict = ownership_conflict or "skill-drift"
             operations.append({"action": "archive-project-skill", "name": skill, "from": str(path),
                                "scope": "project", "store": scoping.PROJECT_SKILLS,
                                "reason": "moved to user level" if moved_user else "no longer in project"})
@@ -622,8 +755,9 @@ def plan_project(project: Path, home: Path, *, built: Path, reset_overrides: boo
             user_path = skills_root / skill
             if skill not in project_skill_places or not (user_path.is_symlink() or user_path.exists()):
                 continue
-            link = _link_target(user_path)
-            ours_user = link is not None and (_inside(link, package) or (legacy_root is not None and _inside(link, legacy_root)))
+            ours_user = installation.owned(f"user:{skill}", user_path)
+            if not ours_user and f"user:{skill}" in installation.before:
+                ownership_conflict = ownership_conflict or "skill-drift"
             if not ours_user:   # someone else's Skill of that name: not archived, but it outranks the project one
                 advisory = scoping.skill_shadow(skill, client)
                 if advisory:
@@ -641,7 +775,22 @@ def plan_project(project: Path, home: Path, *, built: Path, reset_overrides: boo
                 retire={"action": "archive-skill", "path": str(user_path)}))
         local_key, local_servers, local_problem = local_section(config, layout.root)
         file_path = _project_file(layout.root)
-        file_servers, file_problem = _read_project_file(file_path)
+        file_servers, file_problem = {}, None
+        if project_store == "file" and sync_mcps:
+            if file_path.is_symlink():
+                file_problem = "mcp-json-symlink"
+            else:
+                try:
+                    project_input = guard.capture(file_path)
+                    data = project_input.object() if project_input.raw else {}
+                    file_servers = data.get(_root_key(client), {})
+                    if not isinstance(file_servers, dict):
+                        raise guard.Changed("invalid-servers")
+                    if "project" in inputs_used and inputs_used["project"] != project_input:
+                        raise guard.Changed("project-input-changed")
+                    inputs_used["project"] = project_input
+                except (ValueError, RuntimeError, OSError):
+                    file_servers, file_problem = {}, "mcp-json-unreadable"
         target_store = scoping.LOCAL_MCP if project_store == "local" else scoping.FILE_MCP
         target_path = (f"{user_config(home, client)}#projects[{local_key or layout.root}].{_root_key(client)}"
                        if project_store == "local" else str(file_path))
@@ -649,9 +798,16 @@ def plan_project(project: Path, home: Path, *, built: Path, reset_overrides: boo
             None if _writable(user_config(home, client) if project_store == "local" else file_path)
             else "target-not-writable")
         place = "project:local" if project_store == "local" else "project:file"
-        wanted = sorted(project_mcps) if sync_mcps else []
+        # A legacy mixed selection names services from both stores in one declaration.
+        # Route each recorded name only to its own store, including after identity review.
+        locations = set(project_entries) | {
+            (v, k) for k, v in state.get("unverified_mcps", {}).items() if v in evidence.PROJECT_STORES}
+        wanted = project_mcps if sync_mcps else set()
+        if diagnostic or targeted or state.get("mixed_stores"):
+            wanted = wanted - {k for other, k in locations if other != place and (place, k) not in locations}
+        wanted = sorted(wanted)
         if scope == "project" and any(_references(desired_mcps[server], record) for server in wanted) \
-                and not package.is_dir():
+                and (scoped or not package.is_dir()):
             raise core.AgentPackError(
                 "project-level MCP entries launch through the project package, which is not installed yet: "
                 "sync the package first (--scope user, or --only plugins)")
@@ -665,6 +821,14 @@ def plan_project(project: Path, home: Path, *, built: Path, reset_overrides: boo
                     + "; ".join(f"{server} ({', '.join(fields)})" for server, fields in sorted(bad.items())))
         current_servers = local_servers if project_store == "local" else file_servers
         for server in wanted:
+            if not do_user and legacy.carrier_changed(server, desired_mcps[server], record, built, package):
+                carrier_pending.append({"kind": "mcp", "name": server, "store": "user:package",
+                                        "reason": "carrier-update", "target": "changed"})
+                continue
+            original_place = state.get("unverified_mcps", {}).get(server)
+            if original_place and original_place != place:
+                skipped.append({"kind": "mcp", "name": server, "client": client, "reason": "legacy-other-store"})
+                continue
             if problem:
                 operations.append({"action": "skip-mcp", "name": server, "to": target_path,
                                    "scope": "project", "store": target_store})
@@ -672,8 +836,10 @@ def plan_project(project: Path, home: Path, *, built: Path, reset_overrides: boo
                 continue
             state_name, entry, kept = classify_mcp(desired_mcps[server], current_servers.get(server),
                                                    reset=reset_overrides or project_store == "file")
-            if state_name == "differ":
-                if mcp_places.get(server) == place and server in owned_project_mcps:
+            managed = installation.owns_mcp(
+                place, server, current_servers.get(server), project_entries.get((place, server)))
+            if state_name == "differ" or (state_name == "add" and server in current_servers):
+                if managed:
                     state_name = "update"
                 else:
                     state_name = "conflict"
@@ -693,7 +859,7 @@ def plan_project(project: Path, home: Path, *, built: Path, reset_overrides: boo
                 if advisory:
                     shadowed.append(advisory)
         for server in sorted(owned_project_mcps - set(desired_mcps) if sync_mcps else ()):
-            if mcp_places.get(server) == place and server in current_servers and not problem:
+            if (place, server) in project_entries and server in current_servers and not problem:
                 operations.append({"action": "remove-project-mcp", "name": server, "to": target_path,
                                    "scope": "project", "store": target_store, "reason": "no longer in project"})
 
@@ -725,20 +891,55 @@ def plan_project(project: Path, home: Path, *, built: Path, reset_overrides: boo
         raise core.AgentPackError("retire-only reconcile needs at least one --retire-skill or --retire-plugin")
 
     if sync_mcps and do_user and do_project:   # project -> user: the old project-level entry is not edited, only named
-        for server in sorted(owned_project_mcps & (set(desired_mcps) - project_mcps)):
-            place = mcp_places.get(server)
+        for (place, server) in sorted(project_entries):
+            if server not in desired_mcps or server in project_mcps:
+                continue
             command = "claude mcp remove --scope " + ("local" if place == "project:local" else "project") + f" {server}"
             migrations.append(scoping.migration_entry(
                 "mcp", server, "widen", scoping.LOCAL_MCP if place == "project:local" else scoping.FILE_MCP,
                 scoping.USER_MCP, write_new="add-mcp", retire={"action": "manual", "command": command}))
+    try:
+        installation.bind_claims(owner, operations, layout.root, upgrade,
+                                 recorded=project_entries if diagnostic else ())
+    except (ValueError, OSError, RuntimeError):
+        ownership_conflict = ownership_conflict or "competing-claim"
+    for item in operations:
+        if item["action"] in ("remove-mcp", "remove-project-mcp"):
+            from agent_pack_mcp_move import inputs, ownership
+            store = ("user" if item["action"] == "remove-mcp" else
+                     "local" if item["store"] == scoping.LOCAL_MCP else "project")
+            server = item["name"]
+            raw = (existing if store == "user" else current_servers).get(server)
+            try:
+                verified = ownership(inputs(home, layout.root, name, [store]), layout.root, name, store, server, raw)
+            except (OSError, RuntimeError, ValueError):
+                verified = False
+            if not verified:
+                ownership_conflict = ownership_conflict or "mcp-drift"
     native = sorted(server for server in existing if server not in desired_mcps and server not in owned_mcps)
     # What the state records as owned: what this plan puts at the user level, plus project-declared entries that
     # already sit there under this package's ownership (they stay until a later change moves them).
-    state_skills = sorted((desired_skills - project_skills) | ((project_skills & owned_skills) - retired_user_skills))
+    state_skills = sorted((desired_skills - project_skills - unowned_skills) | ((project_skills & owned_skills) - retired_user_skills))
     carried_mcps = sorted(server for server in project_mcps & owned_mcps if server in existing)
     undeclared = sorted((set(layout.mcp_scope) - set(desired_mcps) - set(item.name for item in authority.mcps))
                         | (set(layout.skill_scope) - desired_skills - set(item.name for item in authority.skills)))
-    return {"name": name, "client": client, "aware": aware, "scope": scope, "do_user": do_user, "do_project": do_project,
+    for item in operations:
+        if item["action"] in ("archive-skill", "archive-plugin"):
+            installation.capture(Path(item["from"]))
+        # Only creations at the selected, recorded store qualify. A missing legacy
+        # target still needs permission, but there is no existing content to replace.
+        if (item["action"] in ("add-mcp", "add-project-mcp") and item["name"] in state.get("unverified_mcps", {})
+                or item["action"] in ("link-skill", "link-project-skill", "copy-project-skill")
+                and item["name"] in state.get("unverified_skills", {})):
+            item["reinstall"] = True
+    # A targeted receipt is usable for its own store while global review is outstanding.
+    # Doctor must still surface pending retirement and drift at that recorded location.
+    observed = historical if ownership_conflict or diagnostic and targeted and historical else state
+    pending = legacy.pending(observed, layout, config, inputs_used, installation, built, desired_mcps, desired_skills)
+    pending.extend(carrier_pending)
+    return {"project_entries": project_entries, "rendered": desired_mcps, "built": built, "view": state,
+            "pending": pending, "upgrade": upgrade, "installation": installation, "tree": package_tree, "inputs": inputs_used, "owner": owner, "ownership_conflict": ownership_conflict,
+            "name": name, "client": client, "aware": aware, "scope": scope, "do_user": do_user, "do_project": do_project,
             "migrations": migrations, "shadowed": shadowed, "degraded": degraded,
             "project_skill_places": project_skill_places, "retired_project_skills": sorted(retired_project_skills), "skipped": skipped, "narrowing": narrowing,
             "others": others, "undeclared": undeclared,
@@ -806,12 +1007,45 @@ def _global_warnings(home: Path, summary: dict[str, int]) -> list[str]:
     return warnings
 
 
+def ownership_message(name, reason):
+    return _("归属无法核实（{0}）。请先备份并核对 ~/.claude/agent-pack/state/{1}.json 和安装内容，按 control.md 手工恢复。").format(
+        reason, name)
+
+
+def _nested_mcp_reinstalls(plan, items):
+    """Check every exception to the project-update allowlist against the saved child receipt."""
+    if plan["scope"] != "project" or any(
+            op["action"] != "add-project-mcp" or not op.get("reinstall") for op in items):
+        return False
+    # A first targeted update can project an unbound legacy export. Only a bound
+    # parent and the selected project's own stored receipt qualify here.
+    parent = plan["owner"].object()
+    root = plan["layout"].root
+    if not evidence.valid_id(parent.get("project_id")) or parent["project_id"] == core.project_id(root):
+        return False
+    try:
+        receipt = evidence.validate_receipt(parent, root)
+    except guard.Changed:
+        return False
+    stores = {scoping.LOCAL_MCP: "project:local", scoping.FILE_MCP: "project:file"}
+    for item in items:
+        name, place = item["name"], stores.get(item["store"])
+        observed = receipt.get("observations", {}).get("mcp:" + name)
+        if (not place or receipt.get("unverified_mcps", {}).get(name) != place
+                or (place, name) in plan["project_entries"]
+                or not isinstance(observed, str) or not re.fullmatch("[0-9a-f]{64}", observed)):
+            return False
+    return True
+
+
 def sync_project(project: Path, *, home: Path | None = None, apply: bool = False, replace: bool = False,
                  reset_overrides: bool = False, recovery_root: Path | None = None,
                  retire_skills: Iterable[str] = (), retire_plugins: Iterable[str] = (),
                  retire_only: bool = False, only: Iterable[str] | None = None,
                  replace_mcp: bool = False, replace_skills: bool = False, scope: str = "all",
-                 project_store: str = "local", client: str | None = None) -> dict[str, Any]:
+                 project_store: str = "local", client: str | None = None,
+                 expect_plan: str | object = core.NO_CONFIRMATION, verify_legacy: bool = False) -> dict[str, Any]:
+    core.require_native_interfaces(__file__)
     home = (home or Path.home()).expanduser().resolve()
     client = _client(client)
     try:
@@ -825,28 +1059,128 @@ def sync_project(project: Path, *, home: Path | None = None, apply: bool = False
         authority = core.inventory_project(layout.root)
         name = core._package_name(layout.root)
         built = core._build_package(authority, name, Path(temporary), client, home)
-        tree = built if types == frozenset(SYNC_TYPES) else _compose_package(
-            package_root(home, name), built, types, Path(temporary))
         plan = plan_project(project, home, built=built, reset_overrides=reset_overrides,
                             retire_skills=retire_skills, retire_plugins=retire_plugins, retire_only=retire_only,
-                            only=types, package_tree=tree, scope=scope, project_store=project_store, client=client)
+                            only=types, scope=scope, project_store=project_store, client=client,
+                            replace_mcp=replace_mcp or replace, replace_skills=replace_skills or replace,
+                            verify_legacy=verify_legacy)
+        if plan["ownership_conflict"]:
+            raise core.AgentPackError(ownership_message(name, plan["ownership_conflict"]))
+        reinstalls = [op for op in plan["operations"] if op.get("reinstall") and not verify_legacy]
+        for item in reinstalls:
+            mcp = item["action"].endswith("-mcp")
+            if not (replace or (replace_mcp if mcp else replace_skills)):
+                raise core.AgentPackError(_("旧版未核实的目标 {0} 已缺失。若要重装，请明确授权 {1}（MCP 使用 {2}）。").format(
+                    item["name"], "--replace-mcp" if mcp else "--replace-skills",
+                    "replaceMcp" if mcp else "replaceSkills"))
         blocking = [item for item in plan["conflicts"]
                     if not (replace or (replace_mcp and item.startswith(("mcp ", "project-mcp "))) or
                             (replace_skills and item.startswith(("skill ", "project-skill "))))]
-        if blocking:
-            raise core.AgentPackError("Claude client already has different content not installed by this package "
-                                      "(use --replace, or --replace-mcp / --replace-skills for one type; "
-                                      "replaced items go to recovery): " + "; ".join(blocking))
+        if blocking and not (verify_legacy and plan["upgrade"]):
+            raise core.AgentPackError(_(
+                "Claude 客户端已有同名内容，与当前包的内容不同，且并非由此包安装。"
+                "请用 --replace 预览，或用 --replace-mcp / --replace-skills 只预览一类替换。"
+                "核对后用 --apply --expect-plan DIGEST 应用。被替换的内容会移至恢复目录。{0}"
+            ).format("; ".join(blocking)))
         result: dict[str, Any] = {
             "ok": True, "applied": False, "client": client, "package": name,
             "operations": _public(plan["operations"], plan["aware"], client), "overrides": plan["overrides"],
             "excluded": plan["excluded"], "native": plan["native"],
             "notes": ["restart Claude Code to load changed Skills and MCP servers"],
         }
-        summary = _conflict_summary(plan["conflicts"])
+        upgrade = plan["upgrade"]
+        if verify_legacy and (not upgrade or upgrade.mode == "external" or replace or replace_mcp or replace_skills
+                              or reset_overrides or retire_only or retire_plugins or retire_skills):
+            raise core.AgentPackError(ownership_message(name, "legacy-selection"))
+        if upgrade:
+            result["upgrade"] = upgrade.mode
+            result["project_id"] = core.project_id(layout.root)
+            result["project_root"] = str(layout.root)
+            result["state_file"] = str(plan["owner"].path)
+            if upgrade.mode == "external":
+                result["migrated_from"] = plan["legacy_root"]
+            elif upgrade.mode == "project-update":
+                allowed = {"keep-project-mcp", "keep-override-project-mcp", "conflict-project-mcp",
+                           "update-project-mcp", "remove-project-mcp", "keep-project-skill",
+                           "conflict-project-skill", "refresh-project-skill", "relink-project-skill",
+                           "archive-project-skill"}
+                extra = [op for op in plan["operations"] if op["action"] not in allowed]
+                if (verify_legacy or reset_overrides or retire_only or retire_plugins or retire_skills
+                        or (extra and not _nested_mcp_reinstalls(plan, extra))):
+                    raise core.AgentPackError(ownership_message(name, "legacy-selection"))
+                result["content_matches"] = not plan["pending"] and all(
+                    op["action"].startswith("keep-") for op in plan["operations"])
+                if scope == "all":
+                    result["complete"] = False
+                    result["warnings"] = [_("仅处理所选项目目标。全局包未绑定或更新，请单独核实。")]
+            else:
+                unchanged = all(item["action"].startswith("keep-") for item in plan["operations"])
+                result["content_matches"] = unchanged
+                if retire_only or retire_skills or retire_plugins or reset_overrides:
+                    raise core.AgentPackError(ownership_message(name, "legacy-selection"))
+                plan["state_only"] = verify_legacy or unchanged
+                if not unchanged and not verify_legacy:
+                    # Source changes may update a verified installation. No legacy removal or
+                    # scope migration can be smuggled into the first update.
+                    allowed = {"replace-package", "update-mcp", "update-project-mcp",
+                               "conflict-mcp", "conflict-project-mcp", "conflict-project-skill"}
+                    if (upgrade.mode != "verified" or plan["migrations"]
+                            or any(not op["action"].startswith("keep-") and op["action"] not in allowed
+                                   for op in plan["operations"])):
+                        raise core.AgentPackError(ownership_message(name, "legacy-selection"))
+                if upgrade.mode == "review" and not verify_legacy:
+                    if replace or replace_skills or replace_mcp or reset_overrides:
+                        raise core.AgentPackError(ownership_message(name, "legacy-state"))
+                    result["ownership_conflict"] = "legacy-state"
+                    result["warnings"] = [ownership_message(name, "legacy-state"),
+                                          _("仅核对内容，未绑定项目。确认原项目和存储后，使用 --verify-legacy 预览记录升级。")]
+                else:
+                    if verify_legacy:
+                        result["operations"] = []
+                    result["operations"].append({"action": "upgrade-state", "name": name, "client": client})
+        _report_status(result, plan, plan["view"], plan["pending"])
+        digest = evidence.review_digest(plan, home, recovery_root, project_store,
+                                        replace, replace_mcp, replace_skills, reset_overrides, verify_legacy)
+        result["plan_digest"] = digest
+        # The same selected conflicts that needed replacement authority above need review
+        # before any part of this transaction can run. Identity review writes only state.
+        missing = expect_plan is core.NO_CONFIRMATION
+        if apply and missing and plan["conflicts"] and not verify_legacy:
+            raise core.AgentPackError(_("替换冲突需要确认。若已核对这份计划，保留原参数，用 --apply --expect-plan DIGEST"
+                                        "（MCP 设 apply=true 并传 expectPlan），DIGEST 取自该次预览的 plan_digest。"
+                                        "否则先保留替换选项，去掉 --apply（MCP 设 apply=false）预览并核对。"))
+        mismatch = not missing and (not isinstance(expect_plan, str) or digest != expect_plan)
+        if mismatch or (verify_legacy and apply and missing):
+            if verify_legacy:
+                raise core.AgentPackError(_("确认与当前计划不符。请重新预览，核对后用 --expect-plan 传入摘要。"))
+            raise core.AgentPackError(_("确认与当前计划不符。请重新预览，核对后用 --expect-plan 传入 plan_digest（MCP 使用 expectPlan）。"))
+        summary = {} if verify_legacy else _conflict_summary(plan["conflicts"])
         if summary:
             result["conflicts"] = summary
-            result["warnings"] = _global_warnings(home, summary)
+            result.setdefault("warnings", []).extend(_global_warnings(home, summary))
+        if summary or reinstalls:
+            result["management"] = []
+            for item in plan["operations"]:
+                if not item["action"].startswith("conflict-") and not item.get("reinstall"):
+                    continue
+                scope_info = _scope_of_operation(item)
+                target = item.get("to") or str(user_config(home, client))
+                entry = {"kind": item["action"].split("-")[-1], "name": item["name"], "to": target,
+                         "scope": scope_info["scope"], "store": item.get("store", scope_info["store"]),
+                         "future_update": True, "future_retirement": True}
+                if item.get("reinstall"):
+                    entry["reinstall"] = True
+                    message = _("重装后将持续管理缺失目标，可自动更新和退役。{0} {1} [{2}] {3}")
+                else:
+                    message = _("替换后将持续管理新目标，可自动更新和退役。{0} {1} [{2}] {3}")
+                result["management"].append(entry)
+                result.setdefault("warnings", []).append(message.format(
+                    entry["kind"], entry["name"], entry["store"], target))
+            if not apply and summary:
+                result["warnings"].append(_("核对冲突范围、目标和管理权限后，保留原选项，用 --apply --expect-plan 传入本次 plan_digest"
+                                            "（MCP 设 apply=true 并传 expectPlan）。"))
+            elif not apply:
+                result["warnings"].append(_("本次重装无冲突。保留授权选项，加 --apply（MCP 设 apply=true）即可，无需摘要。"))
         if types != frozenset(SYNC_TYPES):
             result["only"] = sorted(types)
         if plan["aware"]:
@@ -871,15 +1205,48 @@ def sync_project(project: Path, *, home: Path | None = None, apply: bool = False
                 result["warnings"] = [*result.get("warnings", []), *notes]
         if plan["residuals"]:
             result["residuals"] = plan["residuals"]
-        if plan["legacy_root"]:
-            result["migrated_from"] = plan["legacy_root"]
         changes = [item for item in plan["operations"] if not item["action"].startswith(("keep-", "skip-"))]
+        if upgrade and upgrade.mode != "external" and (verify_legacy or upgrade.mode == "verified"):
+            changes.append({"action": "upgrade-state"})
         if not apply or not changes:
-            result["applied"] = apply and not changes
+            if plan["pending"]:
+                _pending_warnings(result)
+            result["applied"] = (apply and not changes and not result.get("ownership_conflict") and not plan["pending"]
+                                 and not (upgrade and upgrade.mode == "project-update"))
             return result
-        result["recovery"] = str(_apply(plan, tree, home, recovery_root))
+        result["recovery"] = str(_apply(plan, plan["tree"], home, recovery_root))
         result["applied"] = True
+        if "committed" in plan:
+            _report_status(result, plan, plan["committed"], plan["outstanding"])
+        if result.get("pending"):
+            _pending_warnings(result)
         return result
+
+
+def _report_status(result, plan, receipt, pending):
+    """A matching unverified entry needs no update. It still carries no retirement rights."""
+    for key in ("unverified_mcps", "unverified_skills"):
+        if plan["upgrade"] or key in receipt or key in result:
+            result[key] = receipt.get(key, {})
+    if pending or "pending" in result:
+        result["pending"] = pending
+    partial = (result.get("upgrade") == "project-update" and plan["scope"] == "all")
+    if result["applied"] and not plan.get("state_only") and "content_matches" in result:
+        result["content_matches"] = not pending and not plan["skipped"]
+    if plan["upgrade"] or pending or "pending" in result or plan["skipped"] or any(
+            key in result for key in ("unverified_mcps", "unverified_skills")):
+        result["complete"] = not (partial or pending or plan["skipped"] or result.get("ownership_conflict")
+                                  or plan.get("state_only") and not result.get("content_matches"))
+
+
+def _pending_warnings(result):
+    for item in result["pending"]:
+        if item["reason"] == "carrier-update":
+            warning = _("项目启动器 {0} 的用户包运行配置待更新。请单独核实并预览包更新，再检查项目。").format(item["name"])
+        else:
+            warning = _("归属待核实，保留原位置。{0} {1} [{2}] ({3})").format(
+                item["kind"], item["name"], item["store"], item["reason"])
+        result.setdefault("warnings", []).append(warning)
 
 
 def _project_hashes(state: dict[str, Any]) -> dict[str, str]:
@@ -888,22 +1255,13 @@ def _project_hashes(state: dict[str, Any]) -> dict[str, str]:
     return value if isinstance(value, dict) else {}
 
 
-def _final_mcp_state(plan: dict[str, Any], before: dict[str, Any], user: dict[str, str], project: dict[str, tuple[str, str]],
-                     removed: set[str]) -> tuple[dict[str, str], dict[str, tuple[str, str]]]:
-    """Owned MCP entries after an apply: ``(user-level name -> hash, project-level name -> (hash, place))``.
-
-    The user-level part goes to the pre-existing ``mcps`` key, the project-level part only to ``scopes``. A scope the
-    plan did not handle (``--scope``) keeps what the previous state recorded for it.
-    """
-    old_user = before.get("mcps") if isinstance(before.get("mcps"), dict) else {}
-    users = dict(user) if plan["do_user"] else dict(old_user)
-    projects: dict[str, tuple[str, str]] = {}
-    old_hashes = _project_hashes(before)
-    for name, place in _state_scopes(before, "mcps").items():
-        if place != "user" and name not in removed and name not in project:
-            projects[name] = (old_hashes.get(name, ""), place)   # the plan left it alone (skipped, other store, other scope)
-    if plan["do_project"]:
-        projects.update(project)
+def _final_mcp_state(plan, before, user, project, removed):
+    """Overlay only the targets this transaction actually wrote or retired."""
+    users = dict(user) if plan["do_user"] else dict(before.get("mcps", {}))
+    projects = evidence.project_entries(before)
+    for key in removed:
+        projects.pop(key, None)
+    projects.update(project)
     return users, projects
 
 
@@ -929,26 +1287,28 @@ def _final_skill_state(plan: dict[str, Any], before: dict[str, Any]) -> dict[str
 
 
 def _scopes_record(plan: dict[str, Any], before: dict[str, Any], skills: dict[str, str] | None,
-                   mcps: tuple[dict[str, str], dict[str, tuple[str, str]]] | None) -> dict[str, Any]:
+                   mcps: tuple[dict, dict] | None) -> dict[str, Any]:
     """``scopes``: where each owned entry actually sits, and the hashes of the project-level MCP entries. Written
     only once a project declares a scope; a state without it reads as all ``user``."""
     if not plan["aware"] and "scopes" not in before:
         return {}
     old = before.get("scopes") if isinstance(before.get("scopes"), dict) else {}
-    if mcps is None:
-        places, hashes = dict(old.get("mcps", {})), dict(old.get("project_hashes", {}))
+    scopes = dict(old)
+    if mcps is not None:
+        scopes.update(evidence.project_fields(*mcps))
     else:
-        users, projects = mcps
-        places = {name: "user" for name in users} | {name: place for name, (_digest, place) in projects.items()}
-        hashes = {name: digest for name, (digest, _place) in projects.items()}
-    return {"scopes": {"skills": dict(skills) if skills is not None else dict(old.get("skills", {})),
-                       "mcps": places, "project_hashes": hashes}}
+        scopes.setdefault("mcps", {})
+        scopes.setdefault("project_hashes", {})
+    scopes["skills"] = dict(skills) if skills is not None else dict(old.get("skills", {}))
+    return {"scopes": scopes}
 
 
 def _restore_bytes(path: Path, data: bytes | None, mode: int) -> None:
     """Put a file back exactly as it was (or remove it when it did not exist)."""
+    from agent_pack_guard import before_replace
     if data is None:
         if path.exists() or path.is_symlink():
+            before_replace(path)
             path.unlink()
         return
     descriptor, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
@@ -958,6 +1318,7 @@ def _restore_bytes(path: Path, data: bytes | None, mode: int) -> None:
             handle.flush()
             os.fsync(handle.fileno())
         os.chmod(temp_name, mode)
+        before_replace(path)
         os.replace(temp_name, path)
     finally:
         if os.path.exists(temp_name):
@@ -965,60 +1326,116 @@ def _restore_bytes(path: Path, data: bytes | None, mode: int) -> None:
 
 
 def _apply(plan: dict[str, Any], built: Path, home: Path, recovery_root: Path | None) -> Path:
+    core.require_native_interfaces(__file__)
     name, client = plan["name"], plan["client"]
     package, record = package_root(home, name), record_path(home, name, client)
     recovery_base = (recovery_root or home / ".agent-pack" / "recovery").expanduser().resolve()
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
     transaction = recovery_base / f"{stamp}-{client}-{name}"
+    inputs = plan["inputs"]
+    upgrade = plan["upgrade"]
+    before = upgrade.state if upgrade else plan["owner"].object()
+    installation = plan["installation"]
+    try:
+        require_receipt_format(plan["owner"])
+        installation.check_claims(plan["owner"])
+        for path in installation.paths:
+            installation.check(path)
+        for original in inputs.values():
+            original.check()
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise core.AgentPackError("Claude sync inputs changed after planning. Refresh before retrying.") from exc
+    made_dirs = []
+    ext.make_parents(home, made_dirs)
     transaction.mkdir(parents=True, mode=0o700)
-    config_path = user_config(home, client)
-    config = _read_config(home, client)
+    config_bytes = inputs["config"].raw
+    config = inputs["config"].object() if config_bytes else {}
     original_config = json.loads(json.dumps(config))
-    config_written = False
-    config_bytes = config_path.read_bytes() if config_path.is_file() else None
-    config_mode = stat.S_IMODE(config_path.stat().st_mode) if config_path.is_file() else 0o600
-    project_file = _project_file(plan["layout"].root)
-    file_bytes = project_file.read_bytes() if project_file.is_file() else None
-    file_mode = stat.S_IMODE(project_file.stat().st_mode) if project_file.is_file() else 0o644
-    file_written = False
-    moved: list[tuple[Path, Path]] = []   # (archived, original)
-    created: list[Path] = []
-    made_dirs: list[Path] = []
+    config_mode = inputs["config"].mode
+    project_input = inputs.get("project")
+    file_bytes = project_input.raw if project_input else None
+    file_mode = project_input.mode if project_input and project_input.key else 0o644
+    files = guard.Transaction({})
+    moved: list[tuple[Path, Path, guard.Tree]] = []
+    created: dict[Path, guard.Tree] = {}
     actions = {(item["action"], item["name"]): item for item in plan["operations"]}
 
     def archive(path: Path, bucket: str, item_name: str) -> None:
         archived = transaction / bucket / item_name
         archived.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(path, archived)
-        moved.append((archived, path))
+        installation.check(path)
+        expected = installation.paths.get(path)
+        if expected is None or guard.tree(archived) is not None:
+            raise guard.Changed("archive-conflict")
+        moved.append((archived, path, expected))
+        guard.move_checked(path, archived, expected)
 
-    def ensure_dir(directory: Path) -> None:
-        missing = []
-        probe = directory
-        while not probe.exists() and probe != probe.parent:
-            missing.append(probe)
-            probe = probe.parent
-        directory.mkdir(parents=True, exist_ok=True)
-        made_dirs.extend(missing)
+    def publish(path: Path, build) -> None:
+        ext.make_parents(path.parent, made_dirs)
+        parents = guard.directories(path, True)
+        with tempfile.TemporaryDirectory(prefix=".agent-pack-", dir=path.parent) as staging:
+            staged = Path(staging) / "entry"
+            build(staged)
+            expected = guard.tree(staged)
+            if guard.directories(path, True) != parents or guard.tree(path) is not None:
+                raise guard.Changed("destination-changed")
+            created[path] = guard.Tree(parents, expected.content, expected.objects)
+            os.rename(staged, path)
+            created[path].check(path)
 
-    def link(path: Path, target: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        os.symlink(target, path, target_is_directory=True)
-        created.append(path)
+    def link(path: Path, target: Path | str) -> None:
+        publish(path, lambda staged: os.symlink(target, staged, target_is_directory=True))
+
+    def copy_project(item, staged):
+        source, resolved = item["_source"], item["_resolved"]
+        installation.check(resolved)
+        if source.resolve(strict=True) != resolved:
+            raise guard.Changed("source-changed")
+        core._copy_skill(source, staged, allowed_root=plan["layout"].root)
+        installation.check(resolved)
+        if source.resolve(strict=True) != resolved or guard.tree(staged).content != item["_content"]:
+            raise guard.Changed("copy-changed")
+
+    def publish_receipt(receipt):
+        root = plan["layout"].root
+        committed = evidence.publish(files, receipt, root)
+        # Derive observations from the same read-back inputs while rollback is still possible.
+        client_file = files.current["config"]
+        pending = legacy.pending(committed, plan["layout"], client_file.object() if client_file.raw else {},
+                                 dict(files.current), installation, plan["built"], plan["rendered"],
+                                 set(plan["desired_skills"]))
+        pending.extend(item for item in plan["pending"] if item["reason"] == "carrier-update")
+        files.check()
+        plan.update(committed=committed, outstanding=pending)
+
+    def verify_trees():
+        require_receipt_format(plan["owner"])
+        installation.check_claims(plan["owner"])
+        for path in installation.paths.keys() - created.keys() - {old for _, old, _ in moved}:
+            installation.check(path)
+        for path, expected in created.items():
+            expected.check(path)
+        for archived, _, expected in moved:
+            expected.check(archived, moved=True)
 
     try:
+        if upgrade and upgrade.mode != "external":
+            backup = transaction / "state.json.before"
+            backup.write_bytes(plan["owner"].raw)
+            backup.chmod(0o600)
+        if plan.get("state_only"):
+            # Upgrade only the receipt. Client stores (including unrelated sections and credentials)
+            # retain their original bytes, mode and file identity.
+            inputs = dict(inputs)
+            inputs["state"] = guard.capture(plan["owner"].path, True)
+            plan["owner"].check()
+            files = guard.Transaction(inputs, validate=verify_trees)
+            publish_receipt(before | {"updated_at": stamp})
+            return transaction
         if ("install-package", name) in actions or ("replace-package", name) in actions:
-            package.parent.mkdir(parents=True, exist_ok=True)
-            staging = Path(tempfile.mkdtemp(prefix=".agent-pack-", dir=package.parent))
-            try:
-                staged = staging / name
-                shutil.copytree(built, staged, symlinks=False)
-                if package.exists():
-                    archive(package, "replaced-package", name)
-                os.replace(staged, package)
-                created.append(package)
-            finally:
-                shutil.rmtree(staging, ignore_errors=True)
+            if package.exists():
+                archive(package, "replaced-package", name)
+            publish(package, lambda staged: shutil.copytree(built, staged, symlinks=False))
         if ("relink-record", name) in actions or ("link-record", name) in actions:
             if record.is_symlink() or record.exists():
                 previous = _link_target(record)
@@ -1042,12 +1459,10 @@ def _apply(plan: dict[str, Any], built: Path, home: Path, recovery_root: Path | 
                 archive(Path(item["from"]), "project-skills", item_name)
             if action in PROJECT_SKILL_ACTIONS and not action.startswith("keep-"):
                 path = Path(item["to"])
-                ensure_dir(path.parent)
                 if item["mode"] == "link":
-                    os.symlink(item["target"], path, target_is_directory=True)
+                    link(path, item["target"])
                 else:
-                    core._copy_skill(item["_source"], path, allowed_root=plan["layout"].root)
-                created.append(path)
+                    publish(path, lambda staged: copy_project(item, staged))
             if action == "archive-plugin":
                 archive(Path(item["from"]), "plugins", item_name)
         # A sync that does not include mcp never opens ~/.claude.json for writing (#68).
@@ -1064,16 +1479,20 @@ def _apply(plan: dict[str, Any], built: Path, home: Path, recovery_root: Path | 
                 if action in ("update-mcp", "conflict-mcp") and server in servers:
                     replaced[server] = servers[server]
                 servers[server] = item["_entry"]
-                mcp_state[server] = hashlib.sha256(
-                    json.dumps(item["_entry"], sort_keys=True).encode("utf-8")).hexdigest()
+                if action.startswith("keep-"):
+                    if item["_managed"]:
+                        mcp_state[server] = before["mcps"][server]
+                else:
+                    mcp_state[server] = guard.digest(item["_entry"])
+                    installation.record_mcp("user", server, item["_entry"])
             elif action == "remove-mcp":
                 replaced[server] = servers.pop(server)
         if replaced:
             core._write_json_atomic(transaction / "replaced-mcp.json", {"mcpServers": replaced}, mode=0o600)
         # Project-level entries: Claude local (inside ~/.claude.json, written with the user-level change in one
         # atomic replace) and the project file .mcp.json.
-        project_state: dict[str, tuple[str, str]] = {}
-        removed_project: set[str] = set()
+        project_state: dict[tuple[str, str], str] = {}
+        removed_project: set[tuple[str, str]] = set()
         local_set: dict[str, Any] = {}
         file_set: dict[str, Any] = {}
         local_drop: set[str] = set()
@@ -1082,12 +1501,13 @@ def _apply(plan: dict[str, Any], built: Path, home: Path, recovery_root: Path | 
             action, server = item["action"], item["name"]
             if action in PROJECT_ACTIONS:
                 local = item["store"] == scoping.LOCAL_MCP
-                project_state[server] = (hashlib.sha256(json.dumps(item["_entry"], sort_keys=True).encode("utf-8")).hexdigest(),
-                                         "project:local" if local else "project:file")
                 if not action.startswith("keep-"):
+                    place = "project:local" if local else "project:file"
+                    project_state[place, server] = guard.digest(item["_entry"])
+                    installation.record_mcp(place, server, item["_entry"])
                     (local_set if local else file_set)[server] = item["_entry"]
             elif action == "remove-project-mcp":
-                removed_project.add(server)
+                removed_project.add(("project:local" if item["store"] == scoping.LOCAL_MCP else "project:file", server))
                 (local_drop if item["store"] == scoping.LOCAL_MCP else file_drop).add(server)
         if local_set or local_drop:
             key = local_section(config, plan["layout"].root)[0]
@@ -1102,61 +1522,118 @@ def _apply(plan: dict[str, Any], built: Path, home: Path, recovery_root: Path | 
             local_servers.update(local_set)
             for server in local_drop:
                 local_servers.pop(server, None)
+        # Package creation can create previously missing parents of the state file.
+        # Compare existing ancestors, file identity and bytes before binding the new chain.
+        watched = {}
+        writes = {"config": config != original_config, "project": bool(file_set or file_drop),
+                  "state": not plan["retire_only"]}
+        for key, original in inputs.items():
+            current = guard.capture(original.path, writes[key])
+            if (current.raw != original.raw or current.key != original.key
+                    or current.parents[:len(original.parents)] != original.parents
+                    or current.parents != original.parents and current.parents not in {
+                        chain for directory, chain in made_dirs if directory in original.path.parents}):
+                raise guard.Changed("sync-input-changed")
+            watched[key] = current
+        verify_trees()
+        files = guard.Transaction(watched, validate=verify_trees)
         if config != original_config:
-            core._write_json_atomic(config_path, config, mode=config_mode)
-            config_written = True
+            files.json("config", config, mode=config_mode)
         if file_set or file_drop:
             if file_bytes is not None:
                 backup = transaction / "project-mcp.json.before"
                 backup.write_bytes(file_bytes)
                 os.chmod(backup, 0o600)
-            data = mcp_json.read_config(project_file) if file_bytes is not None else {}
+            data = project_input.object() if file_bytes else {}
             file_servers = data.setdefault(_root_key(client), {})
             file_servers.update(file_set)
             for server in file_drop:
                 file_servers.pop(server, None)
-            core._write_json_atomic(project_file, data, mode=file_mode)
-            file_written = True
+            files.json("project", data, mode=file_mode)
         for server in plan["carried_mcps"]:   # project-declared, already owned at the user level: keep owning it
             if "mcp" in plan["only"]:
-                mcp_state.setdefault(server, (_read_state(home, name).get("mcps") or {}).get(server)
-                                     or hashlib.sha256(json.dumps(servers.get(server), sort_keys=True).encode("utf-8")).hexdigest())
+                mcp_state.setdefault(server, before["mcps"][server])
         if not plan["retire_only"]:
             # A partial sync records only the types it handled; the others keep their recorded ownership.
-            before = _read_state(home, name)
             only = set(plan["only"])
             final = _final_mcp_state(plan, before, mcp_state, project_state, removed_project) if "mcp" in only else None
             skill_places_final = _final_skill_state(plan, before) if "skills" in only else None
             skills_final = (sorted(name for name, place in skill_places_final.items() if place == "user")
                             if skill_places_final is not None else before.get("skills", []))
-            core._write_json_atomic(state_path(home, name), {
-                "schema_version": STATE_SCHEMA, "package": name,
+            installation.record("package", package, created)
+            installation.record("record", record, created)
+            for item in plan["operations"]:
+                action, label = item["action"], item["name"]
+                if action.endswith("-skill") and not action.startswith("skip-"):
+                    scope = "project" if action.endswith("-project-skill") else "user"
+                    key = f"{scope}:{label}"
+                    if "from" in item:
+                        installation.after.pop(key, None)
+                    else:
+                        installation.record(key, Path(item["to"]), created)
+                if action in ("remove-mcp", "remove-project-mcp"):
+                    place = ("user" if action == "remove-mcp" else
+                             "project:local" if item["store"] == scoping.LOCAL_MCP else "project:file")
+                    installation.after.pop(f"mcp:{place}:{label}", None)
+            receipt = {
+                "installation": installation.after,
+                **legacy.remaining(before, plan["operations"]),
+                "declared_mcps": (plan["desired_mcps"] if "mcp" in only else before.get("declared_mcps", [])),
+                "schema_version": STATE_SCHEMA, "package": name, "project_id": core.project_id(plan["layout"].root),
                 "skills": skills_final, "mcps": final[0] if final else before.get("mcps", {}),
-                "updated_at": stamp} | _scopes_record(plan, before, skill_places_final, final), mode=0o600)
+                "updated_at": stamp} | _scopes_record(plan, before, skill_places_final, final)
+            if before.get("mixed_stores"):
+                receipt["mixed_stores"] = True
+            if before.get("project_receipts"):
+                receipt["project_receipts"] = before["project_receipts"]
+            if upgrade and upgrade.mode == "project-update":
+                receipt = evidence.with_project_receipt(plan["owner"].object(), receipt)
+            publish_receipt(receipt)
     except Exception as exc:
-        if config_written:
-            _restore_bytes(config_path, config_bytes, config_mode)
-        if file_written:
-            _restore_bytes(project_file, file_bytes, file_mode)
-        for path in reversed(created):
-            if path.is_symlink():
-                path.unlink()
-            elif path.is_dir():
-                shutil.rmtree(path)
-        for archived, original in reversed(moved):
-            if (archived.exists() or archived.is_symlink()) and not (original.exists() or original.is_symlink()):
-                original.parent.mkdir(parents=True, exist_ok=True)
-                os.replace(archived, original)
-        for directory in made_dirs:   # deepest first: the list was built from the leaf upwards
+        missing = files.rollback()["unrestored"]
+        originals = {path: (archived, expected) for archived, path, expected in moved}
+        for i, (path, token) in enumerate(reversed(created.items())):
             try:
-                directory.rmdir()
-            except OSError:
-                pass
-        raise core.AgentPackError(f"claude sync rolled back: {exc}") from exc
+                if path in originals:
+                    archived, expected = originals[path]
+                    expected.check(archived, moved=True)
+                if path.exists() or path.is_symlink():
+                    guard.move_checked(path, transaction / f"rollback-{i}", token)
+            except Exception:
+                missing.append(ext.display(path, home, plan["layout"].root))
+        for archived, original, expected in reversed(moved):
+            try:
+                if archived.exists() or archived.is_symlink():
+                    guard.move_checked(archived, original, expected, restoring=True)
+                else:
+                    expected.check(original)
+            except Exception:
+                missing.append(ext.display(original, home, plan["layout"].root))
+        missing.extend(ext.display(path, home, plan["layout"].root) for path in ext.remove_empty_parents(made_dirs))
+        if missing:
+            raise core.AgentPackError("claude sync partial, unrestored: " + ", ".join(dict.fromkeys(missing))
+                                      + f" (recovery: {transaction})") from exc
+        raise core.AgentPackError(f"claude sync rolled back: {type(exc).__name__}") from exc
     return transaction
 
 
 # ---------------------------------------------------------------- drift (doctor)
+
+def _version_only(package, built):
+    """Compare every other byte and mode in scratch before describing a manifest-only difference."""
+    installed = guard.capture(package / "plugin.json")
+    current = guard.capture(built / "plugin.json")
+    if not installed.raw or not current.raw or installed.mode != current.mode:
+        return False
+    old, new = installed.object(), current.object()
+    if old.get("version") == new.get("version") or old != new | {"version": old.get("version")}:
+        return False
+    equivalent = built.parent / "manifest-check"
+    shutil.copytree(built, equivalent, symlinks=True)
+    (equivalent / "plugin.json").write_bytes(installed.raw)
+    installed.check()
+    return guard.tree(equivalent).content == guard.tree(package).content
+
 
 def drift(project: Path, home: Path | None = None, client: str | None = None) -> dict[str, Any]:
     home = (home or Path.home()).expanduser().resolve()
@@ -1165,15 +1642,56 @@ def drift(project: Path, home: Path | None = None, client: str | None = None) ->
         layout = core.load_project_layout(project)
         name = core._package_name(layout.root)
         built = core._build_package(core.inventory_project(layout.root), name, Path(temporary), client, home)
-        plan = plan_project(project, home, built=built, client=client)
+        plan = plan_project(project, home, built=built, client=client, diagnostic=True)
+        version_only = False
+        if not plan["ownership_conflict"] and any(op["action"] == "replace-package" for op in plan["operations"]):
+            try:
+                version_only = _version_only(package_root(home, name), built)
+            except (OSError, ValueError, RuntimeError):
+                pass  # Keep the full difference if a narrower classification cannot be verified.
     report: dict[str, Any] = {"client": client, "package": name, "missing": [], "different": [],
                               "overrides": plan["overrides"], "stale": [], "native": plan["native"],
                               "excluded": plan["excluded"], "dangling": [], "coupled": plan["legacy_root"]}
+    # Planning defaults to local. Inspect every recorded project file separately, without
+    # interpreting the absence of a second, local installation as a missing entry.
+    files = {key for store, key in plan["project_entries"] if store == "project:file"}
+    if files:
+        try:
+            raw = guard.capture(_project_file(layout.root)).object().get(_root_key(client), {})
+        except (ValueError, OSError, RuntimeError):
+            raw = None
+        for server in sorted(files):
+            item = f"mcp {server} [project:file]"
+            expected = plan["rendered"].get(server)
+            if not isinstance(raw, dict):
+                report["different"].append(item)
+            elif server not in raw:
+                report["missing"].append(item)
+            elif expected is None:
+                report["stale"].append(item)
+            elif classify_mcp(expected, raw[server], reset=True)[0] != "keep":
+                report["different"].append(item)
+    if plan["pending"]:
+        report["pending"] = plan["pending"]
+        for item in plan["pending"]:
+            field = "stale" if item["reason"] == "retire" else "different"
+            report[field].append(f'{item["kind"]} {item["name"]} [{item["store"]}] ({item["reason"]})')
+    if plan["upgrade"] and plan["upgrade"].mode in ("review", "project-update"):
+        plan["ownership_conflict"] = plan["ownership_conflict"] or "legacy-state"
+    if plan["ownership_conflict"]:
+        report["ownership_conflict"] = plan["ownership_conflict"]
+        report["different"].append(ownership_message(name, plan["ownership_conflict"]))
     for item in plan["operations"]:
         action, item_name = item["action"], item["name"]
+        if (action.endswith("-project-mcp") and item_name in files
+                and ("project:local", item_name) not in plan["project_entries"]):
+            continue
         if action in ("install-package", "link-record", "link-skill", "add-mcp", "add-project-mcp",
                       "link-project-skill", "copy-project-skill"):
             report["missing"].append(f"{action.split('-')[1]} {item_name}")
+        elif action == "replace-package" and version_only:
+            report["package_difference"] = "version-only"
+            report["different"].append(_("包 {0} 仅 plugin.json 版本指纹不同，包内运行内容一致。").format(item_name))
         elif action in ("replace-package", "relink-skill", "conflict-skill", "update-mcp", "conflict-mcp",
                         "update-project-mcp", "conflict-project-mcp", "relink-project-skill",
                         "refresh-project-skill", "conflict-project-skill"):

@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "台账可按项目选择收录或排除私密资料，始终跳过禁读路径。新增只读关系图索引、中英文全文检索和自定义 Case 编号匹配。",
+    "en": "Choose whether to index private material per project. Forbidden paths always stay excluded. Add a read-only graph index, Chinese and English full-text search and custom Case ID matching."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "minor",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    },
+    {
+      "scope": "agents-init",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": ["work.case.id_pattern"],
+      "default_for_existing": "off",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "Claude 用户级服务探测遵守所选项目的停用设置，工具分页遇到授权要求时单独核对授权和连接。",
+    "en": "Respect project disables for Claude user server probes and distinguish authorization during pagination from connection evidence."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

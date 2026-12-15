@@ -42,14 +42,14 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "[Opinion] Candidates waiting for your confirmation: {count}. They are not in effect yet. Say \"show candidates\" when you want to handle them.",
     },
     "reminder_hint_quiet": {
-        "zh": "\n用户已看到提示：「{text}」。不要主动提起；用户说要处理时，按注入的协议运行 inbox ask --user-initiated 取回全文，用编号列表展示；用户说“采纳”后用 adopt --apply --shown。",
-        "en": "\nThe user has seen this notice: \"{text}\". Do not bring it up yourself; when the user wants to handle them, follow the injected protocol: run inbox ask --user-initiated to fetch the full text and show it as a numbered list; once the user says adopt, use adopt --apply --shown.",
+        "zh": "\n用户已看到提示：「{text}」。不要主动提起；用户说要处理时，按注入的协议运行 inbox ask --user-initiated 取回全文，用编号列表展示；仅对用户看过全文且明确采纳的同一候选用 adopt --apply --shown。",
+        "en": "\nThe user has seen this notice: \"{text}\". Do not bring it up yourself; when the user wants to handle them, follow the injected protocol: run inbox ask --user-initiated to fetch the full text and show it as a numbered list; use adopt --apply --shown only for the same candidates shown in full and explicitly accepted.",
     },
     "reminder_age": {"zh": "（最久 {days} 天未处理）", "en": " (the oldest untouched for {days} days)"},
     "reminder_trial": {"zh": "，另有 {trial} 条在项目内试行", "en": ", and {trial} more are on trial in this project"},
     "reminder_hint": {
-        "zh": "\n用户已看到提示：「{text}」。不要打断当前任务；用户提起或任务间隙再协助逐条确认（inbox list --status pending --output markdown）。",
-        "en": "\nThe user has seen this notice: \"{text}\". Do not interrupt the current task; help go through the candidates when the user brings it up or between tasks (inbox list --status pending --output markdown).",
+        "zh": "\n用户已看到提示：「{text}」。不要打断当前任务；用户要求处理时用 inbox ask --user-initiated 展示全文，按协议裁决。",
+        "en": "\nThe user has seen this notice: \"{text}\". Do not interrupt the current task; when the user asks, use inbox ask --user-initiated to show the full text and follow the protocol.",
     },
     "relay": {
         "zh": "\n[给用户的提示，他可能没有看到；请在首次回复里用一句话如实转告，是否处理由用户决定，不要自行改 .gitignore]\n{notice}",
@@ -64,21 +64,23 @@ MESSAGES: dict[str, dict[str, str]] = {
     "prompt_hint": {
         "zh": "[Opinion] 用户这条消息里有可能是长期偏好或对你行为的纠正的表述（命中：{hits}）。"
               "若确属长期偏好、规则或纠正，先静默暂存为候选，不打断当前工作：{command}。"
-              "仅限本次任务的要求、项目事实和命令不是候选，忽略即可。任务完成前再请用户集中确认。",
+              "仅限本次任务的要求、项目事实和命令不是候选，忽略即可。确认时机与频率按 inbox brief 执行。",
         "en": "[Opinion] This user message may state a lasting preference or a correction of your behavior (matched: {hits}). "
               "If it really is a lasting preference, rule or correction, stash it as a candidate silently without interrupting the current work: {command}. "
-              "Requirements for this task only, project facts and commands are not candidates; ignore them. Ask the user to confirm candidates together before the task ends.",
+              "Requirements for this task only, project facts and commands are not candidates; ignore them. Follow inbox brief for confirmation timing and limits.",
     },
     "stop_request": {
         "zh": "[Opinion] 本次会话暂存了 {count} 条候选观点，尚未向用户确认。请在不重复已完成工作的前提下，"
               "用下面的编号列表一次性请用户裁决：正式采纳 / 项目内试行 / 暂缓 / 丢弃（也可以逐条说明）。"
               "用户明确表态后：试行 / 暂缓 / 丢弃运行 python3 {manager} inbox decide <编号…> --project {root} --to trial|held|rejected --confirmed --lang {lang}；"
-              "用户说“采纳”则不要 decide，直接运行 python3 {manager} inbox adopt <编号…> --project {root} --lang {lang} 预览（零写入），展示结果后经用户确认再加 --apply --confirm <confirmation_sha256> 一次写入并读回。"
+              "仅对已展示全文且用户明确采纳的同一候选，跳过 decide，运行 python3 {manager} inbox adopt <编号…> --project {root} --lang {lang} --apply --shown。"
+              "成功后告知差异与回退方式。needs-confirmation 时先处理阻塞，展示最新完整预览，再次确认后改用 --apply --confirm <preview.confirmation_sha256>。"
               "「已批准」不等于「已生效」：只有 adopt --apply 成功才写入 OPINION.md；未经确认不要写入。\n\n{listing}",
         "en": "[Opinion] You stashed {count} candidate opinions in this session and have not confirmed them with the user yet. Without repeating finished work, "
               "ask the user once, using the numbered list below: adopt as formal / trial in this project / hold / discard (they may also answer item by item). "
               "After the user states a decision explicitly: for trial / hold / discard run python3 {manager} inbox decide <ids...> --project {root} --to trial|held|rejected --confirmed --lang {lang}; "
-              "when the user says \"adopt\", do not decide: run python3 {manager} inbox adopt <ids...> --project {root} --lang {lang} to preview (writes nothing), show the result, and once the user confirms add --apply --confirm <confirmation_sha256> to write and read back in one step. "
+              "only for the same candidates shown in full and explicitly accepted, skip decide and run python3 {manager} inbox adopt <ids...> --project {root} --lang {lang} --apply --shown. "
+              "Report the diff and rollback on success. For needs-confirmation, resolve blocks, show the current full preview and use --apply --confirm <preview.confirmation_sha256> only after renewed approval. "
               "\"Approved\" is not \"in effect\": OPINION.md is written only when adopt --apply succeeds. Do not write anything before the user confirms.\n\n{listing}",
     },
     "note_cursor": {
@@ -127,6 +129,8 @@ MESSAGES: dict[str, dict[str, str]] = {
     "status_quiet_modes": {"zh": "没有待确认项，开新会话不会提示。", "en": "Nothing is waiting, so a new session shows no reminder."},
     "status_gate": {"zh": "询问节流（inbox gate）：{state}；上次放行 {last}；累计被节流 {suppressed} 次",
                     "en": "Ask throttle (inbox gate): {state}; last allowed {last}; asks throttled so far: {suppressed}"},
+    "status_inbox_unknown": {"zh": "收件箱不可读或正在更新，无法判断候选与节流状态。", "en": "Inbox unreadable or changing. Candidate and throttle status unknown."},
+    "status_gate_unknown": {"zh": "无法判断询问节流状态，请重试或检查 ask-state.json。", "en": "Ask throttle status unknown. Retry or check ask-state.json."},
     "status_gate_ok": {"zh": "现在可以询问", "en": "an ask is allowed now"},
     "status_gate_wait": {"zh": "冷却中，最早 {next} 可再问", "en": "cooling down, the next ask is possible from {next}"},
     "status_exposure": {"zh": "收件箱的可见范围：{message}", "en": "Who can see the inbox: {message}"},

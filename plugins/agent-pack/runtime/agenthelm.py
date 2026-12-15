@@ -34,8 +34,46 @@ from typing import Any
 from i18n_agent_pack import _, N_, resolve_language  # noqa: E402
 import agent_pack_clients as client_registry  # noqa: E402
 
+INTERFACE_REQUIRES = (("agent-pack.runtime-use", "call", 2, 2),)
+RUNTIME_DIR = Path(__file__).resolve().parent
+
 MARKETPLACE = "agenthelm"
 NPX = "npx @sakanano-moe/agenthelm"
+
+
+def checked_runtime():
+    """Only dispatch to the same installation's checked switch implementation."""
+    import agenthelm_project as bridge
+    try:
+        import agent_pack_interfaces as contracts
+        if Path(contracts.__file__).resolve() != RUNTIME_DIR / "agent_pack_interfaces.py":
+            raise ValueError("different runtime copy")
+
+        def verify():
+            provided, required = contracts.inspect_runtime(
+                RUNTIME_DIR, modules={"agenthelm", "agenthelm_runtime"}, active=True)
+            problems = contracts.range_problems(provided, required)
+            if problems:
+                raise ValueError(problems[0])
+
+        if "agenthelm_runtime" not in sys.modules:
+            verify()
+        import agenthelm_runtime
+        verify()
+        return agenthelm_runtime
+    except (ImportError, AttributeError, OSError, TypeError, ValueError, SyntaxError, RuntimeError) as exc:
+        raise bridge.IncompatibleRuntime(
+            _("无法核实 agent-pack.runtime-use。请保留当前版本和收据，从可信完整包重新启动后再预览。{0}").format(exc),
+            [bridge.upgrade()]) from exc
+
+
+def runtime_for_report():
+    """An incompatible runtime only disables the runtime finding in an independent check."""
+    import agenthelm_project as bridge
+    try:
+        return checked_runtime()
+    except bridge.IncompatibleRuntime:
+        return None
 
 
 def cli_command(root: Path | None = None) -> str:
@@ -44,8 +82,7 @@ def cli_command(root: Path | None = None) -> str:
     older stable release, and ``@next`` may already point at a newer candidate. The npm package version equals the
     suite version (release.yml sets it from the tag), so the pinned command runs exactly this runtime's code."""
     try:
-        import agenthelm_runtime  # noqa: PLC0415 - shipped next to this file
-        label = agenthelm_runtime.running_label(root if root is not None else Path(__file__).resolve().parents[3])
+        label = checked_runtime().running_label(root if root is not None else Path(__file__).resolve().parents[3])
     except Exception:  # noqa: BLE001 - a hint must never break the command
         return NPX
     return f"{NPX}@{label}" if label and "-" in label else NPX
@@ -65,7 +102,6 @@ HOOK_FETCH_TIMEOUT_SECONDS = 2
 FAILURE_BACKOFF_SECONDS = 6 * 3600
 CONTENT_LOCK = Path(".agents/moe.sakanano.agent-pack/content.lock.json")
 OPINION_LOCK = Path("opinion.lock.json")
-RUNTIME_DIR = Path(__file__).resolve().parent
 PLUGIN_ROOT = RUNTIME_DIR.parent
 
 
@@ -996,7 +1032,7 @@ def _advice(diag: dict, client: str) -> dict:
         summary = _("{0} 里 {1} 有多处安装{2}；哪一处生效由客户端决定（未确认），建议保留一处。").format(
             name, plugins, _("，版本不一致") if skew else "")
         legacy_involved = any(item["kind"] == "legacy" for item in diag["installs"])
-        command = f"{CLI} migrate" if legacy_involved else f"{CLI} doctor"
+        command = f"{CLI} migrate" if legacy_involved else f"{CLI} check"
         if legacy_involved:
             changes, recovery = True, _(RECOVERY_HINTS["legacy"])
     else:  # market-conflict
@@ -1185,8 +1221,6 @@ def resolve_plugin(name: str, env: Env | None = None, *, installed: list[dict] |
     ``minimum`` (a version) is for callers that cannot run anything older: a copy below it does not count, so a stale
     copy in an early layer does not veto a current one in a later layer. When no copy reaches it, the highest-version
     copy of all layers is returned anyway, so the caller can still name what it found and say it is too old."""
-    import agenthelm_runtime  # noqa: PLC0415 - shipped next to this file
-
     env = env or current_env()
     skip = excluded or set()
 
@@ -1200,8 +1234,17 @@ def resolve_plugin(name: str, env: Env | None = None, *, installed: list[dict] |
 
     layers: list[tuple[str, list[Path]]] = []
     sibling = PLUGIN_ROOT.parent / name
-    layers.append(("sibling", [sibling] if agenthelm_runtime.running_from(env) != "client-plugin" else []))
-    layers.append(("runtime", [agenthelm_runtime.current_link(env) / "plugins" / name]))
+    runtime = runtime_for_report()
+    if runtime:
+        cached = runtime.running_from(env) == "client-plugin"
+        current = runtime.current_link(env)
+    else:
+        # Independent project commands still need discovery, without loading a mixed switcher.
+        cached = client_registry.in_runtime_cache(RUNTIME_DIR, env.home, env.get)
+        base = env.get("XDG_DATA_HOME")
+        current = (Path(base) if base else env.home / ".local/share") / "agenthelm/current"
+    layers.append(("sibling", [] if cached else [sibling]))
+    layers.append(("runtime", [current / "plugins" / name]))
     layers.append(("client-cache", [*(Path(item["path"]) for item in (installed or []) if item["plugin"] == name),
                                     *client_registry.runtime_cache_copies(env.home, env.get, name, clients)]))
     for layer, paths in layers:
@@ -1391,12 +1434,10 @@ def machine_findings(env: Env, project: Path | None, *, reprompt: bool = False, 
     result: dict = {"findings": [], "skipped": []}
     if root is None:
         return result
-    import agenthelm_runtime  # noqa: PLC0415 - shipped next to this file
-
     findings = []
-    data = agenthelm_runtime.report(env, None)
-    if data["current"] is None:
-        text = agenthelm_runtime.missing_text(data, agenthelm_runtime.command_status())
+    runtime = runtime_for_report()
+    if runtime and (data := runtime.report(env, None))["current"] is None:
+        text = runtime.missing_text(data, runtime.command_status())
         findings.append({"id": "local:runtime-missing", "kind": "runtime-missing", "level": "suggest", "scope": "machine",
                          "title": _("这台机器还没有安装用户级运行时"), "reason": text["reason"], "impact": text["impact"],
                          "fingerprint": "runtime-missing", "fix": "install-runtime", "next": text["label"]})
@@ -1584,7 +1625,8 @@ def capability_notice(reports: list[dict]) -> str | None:
     if not reports:
         return None
     clients = _("、").join(display_name(item["client"]) for item in reports)
-    return _("项目声明的 MCP / Skill 与本机 {0} 不一致；运行 agent-pack doctor --client <客户端> 查看详情。").format(clients)
+    flags = " ".join(f"--client {item['client']}" for item in reports)
+    return _("项目声明的 MCP / Skill 与本机 {0} 不一致；运行 {1} check {2} 查看详情。").format(clients, CLI, flags)
 
 
 def inventory_hint(env: Env, project: Path | None, active: list[str]) -> dict | None:
@@ -1937,6 +1979,11 @@ def render_install_state(state: dict) -> list[str]:
         if diag["state"] == "marketplace" and diag.get("sub_status"):
             label += "·" + {"current": _("最新"), "behind": _("落后"), "ahead": _("高于云端"), "unknown": _("版本未知")}[diag["sub_status"]]
         lines.append(f"  [{display_name(name)}·{label}] {diag['summary']}")
+        pin = diag.get("market_pin")
+        if pin and pin.get("reason") == "marketplace-tag-behind":
+            from agenthelm_marketplace import describe
+
+            lines.extend([f"      {describe(pin)}", f"      {pin['next']}"])
         for conflict in diag["conflicts"]:
             for record in [r for r in diag["installs"] if r["plugin"] == conflict["plugin"]]:
                 lines.append(_("      {0} {1}：{2} {3}（{4}）").format(
@@ -2028,7 +2075,9 @@ def render_text(report: dict, *, show_skipped: bool = False, details: bool = Fal
                     else:  # an index entry outside the latest.json window carries no summary
                         line += _("\n      {0} 不兼容").format(step['to'])
                     line += "".join(f"\n        - {action}" for action in step.get("actions") or [])
-            hint = update_hint(item["client"])
+            client_state = report.get("install_state", {}).get("clients", {}).get(item["client"], {})
+            pinned = (client_state.get("market_pin") or {}).get("reason") == "marketplace-tag-behind"
+            hint = None if pinned else update_hint(item["client"])
             if item.get("unavailable"):
                 line += _("\n      {0}\n      有本地仓库时：{1} update --source <本地仓库>；不使用 Cursor 时：{1} config ignore-client cursor --apply").format(
                     item["unavailable"], CLI)
@@ -2070,6 +2119,10 @@ def render_text(report: dict, *, show_skipped: bool = False, details: bool = Fal
         # An unavailable plugin is behind the cloud version but has no release to install from: its state is unknown.
         lines.append(one_line(report) or (_("{0} 个插件缺少发布信息，无法判断是否已是最新（见上）。").format(unknown)
                                           if unknown else _("全部为最新。")))
+    if "diagnostics" in report:
+        import agenthelm_diagnostics
+
+        lines += agenthelm_diagnostics.render(report, INFORMATIONAL_ISSUES)
     return "\n".join(lines) + "\n"
 
 
@@ -2326,6 +2379,8 @@ class Step:
     interactive: str | None = None  # the command asks the user for a confirmation (``trust-prompt``): it gets the terminal
     blocker: str | None = None  # machine-readable cause of ``blocked`` that the user has to resolve (not a missing CLI)
     next: str | None = None
+    snapshot_root: Path | None = None
+    market_pin: dict | None = None
 
     def view(self) -> dict:
         data = {"kind": self.kind, "client": self.client, "description": self.description}
@@ -2340,6 +2395,8 @@ class Step:
             data["skipped"] = self.skipped
         if self.note:
             data["note"] = self.note
+        if self.market_pin:
+            data["market_pin"] = self.market_pin
         if self.untouched:
             data["untouched"] = True
         if self.interactive:
@@ -2599,10 +2656,13 @@ def pin_market_ref_advice(latest: dict) -> str:
     try:
         slug = github_slug(latest)
     except CheckError:
-        return _("固定 Codex 市场的方法见 INSTALL.md 第 4 节")
-    tag = release_tag(latest) or "<tag>"
-    return _("codex plugin marketplace add {0} --ref {1}（若提示该市场已存在，先 codex plugin marketplace remove {2}；"
-             "移除对已装插件的影响未确认）；详见 INSTALL.md 第 4 节").format(slug, tag, MARKETPLACE)
+        return _("用 codex plugin marketplace list 核对市场，详见 agent-pack/references/marketplace-pin.md")
+    tag = release_tag(latest)
+    if not re.fullmatch(r"[a-zA-Z0-9][\w.-]*/[a-zA-Z0-9][\w.-]*", slug) or not re.fullmatch(
+            r"v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?", tag or ""):
+        return _("用 codex plugin marketplace list 核对市场，详见 agent-pack/references/marketplace-pin.md")
+    return _("先用 codex plugin marketplace list 核对来源。仅在尚未添加市场时使用 codex plugin marketplace add {0} --ref {1}。"
+             "已有市场请先核对本机帮助与备份，详见 agent-pack/references/marketplace-pin.md。").format(slug, tag)
 
 
 def update_steps(env: Env, report: dict, project: Path | None, source: Path | None, home: Path,
@@ -2665,7 +2725,14 @@ def marketplace_update_steps(env: Env, report: dict, driver: dict, behind: list[
     block = dict(blocked=sync["reason"], blocker="market-not-synced", next=sync["next"]) if sync else {}
     refresh = step_description(client, "describe_update_source", N_("{0} 刷新 agenthelm 市场"))
     if client_registry.expand_step(driver, "update") is None:  # one command updates the market and every plugin in it
-        return [Step("update", client, refresh, command, blocked=blocked,
+        from agenthelm_marketplace import describe, uses_marketplace_snapshot
+
+        root = client_registry.config_dir(driver, env.home, env.get) if uses_marketplace_snapshot(client) else None
+        market_pin = report.get("install_state", {}).get("clients", {}).get(client, {}).get("market_pin") if root else None
+        if market_pin:
+            note = _join_sentences(describe(market_pin), market_pin["next"])
+        return [Step("update", client, refresh, command, blocked=blocked, note=note,
+                     snapshot_root=root, market_pin=market_pin,
                      verify=sorted({item["plugin"] for item in behind}),
                      targets={item["plugin"]: item["latest"] for item in behind})]
     steps = [Step("update", client, refresh, command, **{"blocked": blocked, **block}, note=note, pinned=pinned)]
@@ -2703,8 +2770,8 @@ def content_companion(env: Env, report: dict) -> tuple[Path | None, list[dict]]:
 
 
 def _runtime_latest_option(env: Env, version: str | None) -> str:
-    import agenthelm_runtime  # noqa: PLC0415 - shipped next to this file
-    return agenthelm_runtime.latest_option(version, env.get(ENV_LATEST))
+    runtime = runtime_for_report()
+    return runtime.latest_option(version, env.get(ENV_LATEST)) if runtime else ""
 
 
 def content_step(env: Env, item: dict, report: dict, project: Path, accept: list[str], keep: list[str],
@@ -2804,7 +2871,7 @@ def tail_lines(text: str, limit: int = STDERR_LINES) -> str:
 
 UNCHANGED_REASONS = {
     "market-entry-version-same": N_("该客户端的市场条目 version 没有变（Claude Code 只看市场条目的 version 判断是否有更新），或市场没有固定到这个版本"),
-    "market-not-pinned-here": N_("该客户端的市场没有固定到此版本（可能在跟随默认分支，升级到的是那里的版本）"),
+    "market-not-pinned-here": N_("该客户端的市场没有固定到此版本，或插件未随市场刷新，具体原因未确认"),
     "release-same-version-rewrote": N_("发布包里的版本与已装的相同，文件已按发布包重写"),
     "reinstall-version-unchanged": N_("卸载后重装已完成，但读回的版本没有变化（发布包里的版本与已装的相同，或客户端读不到）"),
 }
@@ -2812,7 +2879,13 @@ UNCHANGED_ADVICE = {"pin-market-ref": pin_market_ref_advice}  # message key -> b
 
 
 def verify_step(step: Step, record: dict, before: dict, after: dict) -> None:
-    """Compare the versions read back around a step that ran fine; say whether it took effect and why not."""
+    """Compare versions read back around an executed step, preserving command failures."""
+    if step.snapshot_root:
+        from agenthelm_marketplace import confirmed_install, stable, verify_targets
+
+        # A new cache entry can disappear, be linked elsewhere or disagree with its manifest.
+        after = {name: version if not stable(step.targets.get(name))
+                 or confirmed_install(step.snapshot_root, name, version) else None for name, version in after.items()}
     changes = []
     for plugin in step.verify or []:
         target = step.targets.get(plugin)
@@ -2822,6 +2895,8 @@ def verify_step(step: Step, record: dict, before: dict, after: dict) -> None:
     record["changes"] = changes
     if len(changes) == 1:
         record["before"], record["after"] = changes[0]["before"], changes[0]["after"]
+    if step.snapshot_root and verify_targets(record, step.snapshot_root):
+        return
     unchanged = [entry for entry in changes if not entry["changed"]]
     if not unchanged:
         return
@@ -2899,7 +2974,7 @@ def execute_steps(steps: list[Step], *, apply: bool, recovery_root: Path | None,
                 record["status"] = "preview"
             if apply and env:
                 env.forget_cli_lists(step.client)  # the step may have changed what the client reports: read it again
-            if apply and env and step.verify and record["status"] == "applied":
+            if apply and env and step.verify and (record["status"] == "applied" or step.snapshot_root):
                 verify_step(step, record, before, installed_versions(env, step.client, step.verify, step.scope))
         results.append(record)
         if apply and record["status"] == "failed":
@@ -3172,14 +3247,40 @@ def doctor(env: Env, report: dict) -> dict:
             "last_hook_error": failure}
 
 
+def announce_doctor(result: dict | None = None) -> None:
+    if result is not None:
+        result["deprecations"] = [{"id": "agenthelm-doctor", "since": "7.0.0", "removal": None, "use": "agenthelm check"}]
+    else:
+        print(_("`agenthelm doctor` 自 7.0.0 起弃用，移除版本未定。请改用 `agenthelm check`（JSON 键 `diagnostics`）。"), file=sys.stderr)
+
+
+def add_diagnostics(env: Env, project: Path | None, report: dict) -> None:
+    import agenthelm_diagnostics as extra
+
+    try:
+        diagnostics = doctor(env, report)
+        diagnostics.pop("summary")
+        failure = diagnostics["last_hook_error"]
+        if failure:
+            failure["message"] = extra.safe_detail(failure["message"])
+        for item in diagnostics["issues"]:
+            item["detail"] = extra.safe_detail(item["detail"])
+    except Exception:  # An unreadable legacy installation does not decide update status.
+        diagnostics = {"ok": None, "issues": [], "legacy": [], "last_hook_error": None}
+    report["diagnostics"] = diagnostics
+    if project is not None:
+        capability = extra.capability_doctor(project)
+        if capability is not None:
+            report["capability_doctor"] = capability
+
+
 def version_text(root: Path | None = None, plugin_root: Path | None = None) -> str:
     """The line ``agenthelm --version`` prints. The suite version comes from the release content's ``index.json``
     (the same fact as the npm package version), read through ``agenthelm_runtime.running_label`` so a pre-release
     keeps its ``-rc.N``. Runtimes copied into plugin caches ship without ``index.json``: then the agent-pack
     plugin's own version is shown and the suite version is said to be unknown."""
     try:
-        import agenthelm_runtime  # noqa: PLC0415 - shipped next to this file
-        suite = agenthelm_runtime.running_label(root if root is not None else RUNTIME_DIR.parents[2])
+        suite = checked_runtime().running_label(root if root is not None else RUNTIME_DIR.parents[2])
     except Exception:  # noqa: BLE001 - a version query must never crash
         suite = None
     if suite:
@@ -3197,7 +3298,7 @@ class _VersionAction(argparse.Action):
         parser.exit()
 
 
-def parser() -> argparse.ArgumentParser:
+def parser(*, include_routes: bool = True) -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(prog="agenthelm", description=_("agenthelm：在 Claude Code、Codex、Cursor 间安装、检查与更新 agenthelm 插件。"))
     result.add_argument("--version", action=_VersionAction, help=_("输出 agenthelm 套件版本后退出"))
     sub = result.add_subparsers(dest="command", required=True)
@@ -3277,6 +3378,15 @@ def parser() -> argparse.ArgumentParser:
     doctor_parser = sub.add_parser("doctor", help=_("报告重复安装、版本不一致、旧方式残留与检查开关"))
     common(doctor_parser)
 
+    if include_routes:
+        routes = sub.add_parser("routes", help=_("只读检查 Opinion 路由引用的 Skill"))
+        route_check = routes.add_subparsers(dest="action", required=True).add_parser("check", help=_("按项目和客户端核对路由目标"))
+        route_check.add_argument("--project", type=Path, action="append", help=_("首个项目提供规则，后续项目只用于比较；默认当前目录"))
+        route_check.add_argument("--client", choices=sorted(client_registry.all_ids()), help=_("目标客户端；省略时任一默认客户端均可匹配"))
+        route_check.add_argument("--strict", action="store_true", help=_("路由标记损坏时退出码为 1"))
+        route_check.add_argument("--output", choices=("text", "json"), default="text")
+        route_check.add_argument("--home", type=Path, help=argparse.SUPPRESS)
+
     sub.add_parser("fix", add_help=False,
                    help=_("修复项目脚手架差异与更新（等同 project fix；默认预览，--apply 写入；--skip/--unskip 记录决定）"))
     sub.add_parser("local-only", add_help=False,
@@ -3295,7 +3405,19 @@ def parser() -> argparse.ArgumentParser:
                            help=_("只看这个客户端（可重复）；默认 claude、codex、cursor、agy；claude-desktop 须点名或用 all"))
     inventory.add_argument("--type", choices=("skills", "mcp", "all"), default="all", help=_("只看 Skill 或 MCP；默认全部"))
     inventory.add_argument("--scope", choices=("project", "user", "all"), default="all", help=_("只看项目级或用户级；默认全部"))
-    inventory.add_argument("--project", type=Path, default=None, help=_("项目目录；默认当前目录"))
+    inventory.add_argument("--project", type=Path, action="append", help=_("项目目录，默认当前目录。重复指定会启用静态清单"))
+    inventory.add_argument("--static", action="store_true", help=_("静态清单，按项目与来源区分，只读文件，不运行客户端"))
+    inventory.add_argument("--probe", action="append", metavar="REF", help=_("只检测一个静态 MCP 引用，须指定项目和快照"))
+    inventory.add_argument("--project-id", action="append", help=_("所选项目的 project_id"))
+    inventory.add_argument("--revision", action="append", help=_("所选入口的 revision"))
+    inventory.add_argument("--snapshot-id", action="append", help=_("静态清单的 snapshot_id"))
+    inventory.add_argument("--trust-executable", action="append", metavar="PATH",
+                           help=_("按绝对路径选择可信 stdio 服务，须另行核对目标摘要"))
+    inventory.add_argument("--trust-https", action="append", metavar="URL", help=_("精确选择公开 HTTPS 端点，禁用凭据和重定向"))
+    inventory.add_argument("--prepare-probe", action="store_true", help=_("离线生成目标摘要，不启动程序或访问网络"))
+    inventory.add_argument("--expect-target", action="append", metavar="DIGEST", help=_("确认已核对的目标摘要，仅允许发现工具"))
+    inventory.add_argument("--expand-tools", action="store_true", help=_("展开经过筛查的工具说明，内容不可信"))
+    inventory.add_argument("--client-evidence", action="store_true", help=_("从标准输入读取绑定此快照的客户端状态记录"))
     inventory.add_argument("--include-description", action="store_true",
                            help=_("在 JSON 里附上 description 文本（截断到 1,536 个字符）；默认不输出"))
     inventory.add_argument("--lang", choices=("auto", "zh", "en"), help=_("输出语言；默认 AGENTHELM_LANG，再到用户配置与系统语言"))
@@ -3304,6 +3426,19 @@ def parser() -> argparse.ArgumentParser:
     clients_parser.add_argument("--output", choices=("text", "json"), default="text")
     clients_parser.add_argument("--lang", choices=("auto", "zh", "en"), help=_("输出语言；默认 AGENTHELM_LANG，再到用户配置与系统语言"))
     clients_parser.add_argument("--home", type=Path, help=argparse.SUPPRESS)
+    control = sub.add_parser("control", help=_("按项目预览、停用或恢复单个原生入口"))
+    operations = control.add_subparsers(dest="action", required=True)
+    for action in ("refresh", "disable", "restore", "enable"):
+        op = operations.add_parser(action)
+        op.add_argument("--project", type=Path, required=True, action="append")
+        op.add_argument("--output", choices=("text", "json"), default="text")
+        op.add_argument("--home", type=Path, help=argparse.SUPPRESS)
+        if action != "refresh":
+            op.add_argument("--selected-project-id", "--project-id", required=True)
+            op.add_argument("--client", required=True, choices=sorted(client_registry.all_ids()))
+            op.add_argument("--ref", required=True)
+            op.add_argument("--apply", action="store_true")
+            op.add_argument("--expect-plan")
     relocate = sub.add_parser("relocate", help=_("把一个 Skill 或 MCP 复制或迁移到另一个客户端/作用域（默认预览；--apply --expect-plan <指纹> 才写入）"))
     relocate.add_argument("ref", help=_("inventory 的 Skill 或 MCP 引用，如 skill:名字@claude:user、mcp:名字@claude:user"))
     relocate.add_argument("--to", required=True, help=_("目标 <客户端>:<作用域>，如 codex:project；MCP 的作用域为 user|local|project"))
@@ -3412,10 +3547,10 @@ def _print_steps(results: list[dict], apply: bool) -> None:
             line += f"\n      {record['error']}"
         if record["status"] == "not_run":
             line += f"\n      {record['reason']}"
-        for change in record.get("changes", []) if record["status"] in {"applied", "unchanged"} else []:
+        for change in record.get("changes", []):
             prefix = f"{change['plugin']}: " if len(record["changes"]) > 1 else ""
             if change["changed"]:
-                line += f"\n      {prefix}{change['before'] or _('（未安装）')} → {change['after']}" + (
+                line += f"\n      {prefix}{change['before'] or _('（未安装）')} → {change['after'] or _('（读不到）')}" + (
                     _("（目标 {0}）").format(change["target"]) if change.get("target") and change["after"] != change["target"] else "")
             else:
                 line += _("\n      {0}仍是 {1}（目标 {2}）").format(prefix, change["after"] or _("（读不到）"), change.get("target") or "?")
@@ -3465,7 +3600,35 @@ def run_inventory(args: argparse.Namespace, env: Env) -> int:
     sys.path.insert(0, str(RUNTIME_DIR))
     import agent_pack_inventory  # noqa: PLC0415 - shipped next to this file
 
-    project = (args.project or Path.cwd()).resolve()
+    projects = args.project or [Path.cwd()]
+    if any((args.probe, args.project_id, args.revision, args.snapshot_id, args.trust_executable, args.client_evidence,
+            args.trust_https, args.prepare_probe, args.expect_target, args.expand_tools)):
+        import agent_pack_capability_probe as probe  # noqa: PLC0415
+
+        report, code = probe.run(args, env.home)
+        if args.output == "json":
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+        elif code == 2:
+            print(_("检测已拒绝（{0}），请重新核对静态清单和授权。").format(report["error"]), file=sys.stderr)
+            if "manual_review" in report:
+                print(_("请在所选项目的客户端打开 {0} 核对该入口。").format(report["manual_review"]), file=sys.stderr)
+        else:
+            print(probe.render_text(report))
+        return code
+    if args.static or len(projects) > 1:
+        import agent_pack_static_inventory as static  # noqa: PLC0415
+
+        try:
+            report = static.observe_projects(env.home, projects, args.client, args.type, args.scope,
+                                             include_description=args.include_description)
+        except static.InvalidProject as exc:
+            message = _("无法读取第 {0} 个项目目录").format(exc.args[0])
+            print(json.dumps({"error": message}, ensure_ascii=False) if args.output == "json" else message,
+                  file=sys.stdout if args.output == "json" else sys.stderr)
+            return 2
+        print(json.dumps(report, ensure_ascii=False, indent=2) if args.output == "json" else static.render_text(report))
+        return 0
+    project = projects[0].resolve()
     # A driver's read-only ``detect.cli`` probe runs only for a client the user asked for (named, or through ``all``): the
     # default clients declare none, so a plain ``inventory`` starts no client program.
     asked = list(client_registry.all_ids()) if args.client and "all" in args.client else (args.client or [])
@@ -3498,22 +3661,42 @@ def run_dedupe(args: argparse.Namespace, env: Env) -> int:
 
 def run_project(argv: list[str]) -> int:
     """``agenthelm project``: hand over to project-orchestrator's project entry, which owns it."""
+    import agenthelm_project as bridge
+
     env = current_env()
-    # Older copies predate the project entry; only those that ship it count.
-    found = resolve_plugin("project-orchestrator", env, installed=installed_plugins(env, {"project-orchestrator"}),
-                           accept=lambda path: (path / "runtime" / "project_cli.py").is_file())
+    installed = installed_plugins(env, {"project-orchestrator"})
+    interfaces = {}
+
+    def accepts(path: Path, capability: str) -> bool:
+        if path not in interfaces:
+            interfaces[path] = bridge.interface(path)
+        return interfaces[path] == capability
+
+    found = resolve_plugin("project-orchestrator", env, installed=installed,
+                           accept=lambda path: accepts(path, "static"))
+    if not found.found and bridge.command(argv) in ("progress", "show", "scenarios", "help"):
+        found = resolve_plugin("project-orchestrator", env, installed=installed,
+                               accept=lambda path: accepts(path, "items"))
     if found.path is None:
-        stale = resolve_plugin("project-orchestrator", env,
-                               installed=installed_plugins(env, {"project-orchestrator"})).found
-        found_text = _("（已安装的 project-orchestrator 版本过旧）") if stale else ""
-        print(_("agenthelm project 需要 project-orchestrator 的项目入口，但没有找到{0}。\n  · 更新插件：{1} update，或从发布包安装运行时（见 INSTALL.md）").format(found_text, CLI), file=sys.stderr)
-        return 3
-    newest = found.path
-    sys.path.insert(0, str(newest / "runtime"))
-    import project_cli  # noqa: PLC0415  located at run time
+        return bridge.unavailable(argv)
+    directory = (found.path / "runtime").resolve()
+    # A long-lived host must not silently dispatch through a previously imported copy.
+    for name in ("project_cli", "project_real", "project_menu", "assets", "asset_policy", "search_state"):
+        if name in sys.modules and getattr(sys.modules[name], "__file__", None) != str(directory / (name + ".py")):
+            return bridge.unavailable(argv)
+    sys.path.insert(0, str(directory))
+    try:
+        import project_cli  # noqa: PLC0415  located at run time
+    except (ImportError, SyntaxError):
+        return bridge.unavailable(argv)
 
     project_cli.HOST = sys.modules[__name__]
-    return project_cli.main(argv)
+    if interfaces[found.path] == "items":
+        return bridge.legacy_main(project_cli, argv)
+    try:
+        return project_cli.main(argv)
+    except bridge.IncompatibleRuntime as exc:
+        return bridge.unavailable(argv, str(exc))
 
 
 def run_nudge(argv: list[str]) -> int:
@@ -3544,9 +3727,16 @@ def run_local_only(argv: list[str]) -> int:
 def run_runtime(argv: list[str]) -> int:
     """``agenthelm runtime``: the user-level runtime that project launchers use without any AI client."""
     sys.path.insert(0, str(RUNTIME_DIR))
-    import agenthelm_runtime  # noqa: PLC0415 - shipped next to this file
-
-    return agenthelm_runtime.main(argv, sys.modules[__name__])
+    import agenthelm_project as bridge
+    try:
+        runtime = checked_runtime()
+    except bridge.IncompatibleRuntime as exc:
+        if bridge.machine(argv):
+            print(json.dumps({"ok": False, "error": str(exc), "next": exc.next_steps}, ensure_ascii=False))
+        else:
+            print(str(exc), file=sys.stderr)
+        return 2
+    return runtime.main(argv, sys.modules[__name__])
 
 
 def print_fingerprint(env: Env, report: dict, args: argparse.Namespace, project: Path | None = None) -> int:
@@ -3621,7 +3811,7 @@ def client_hint_text(env: Env, report: dict) -> str:
         display_name(name), CLI, name) for name in fresh)
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, announce: bool = False) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == ["project"]:
         return run_project(argv[1:])
@@ -3635,8 +3825,18 @@ def main(argv: list[str] | None = None) -> int:
         return run_config(argv[1:])
     if argv[:1] == ["local-only"]:
         return run_local_only(argv[1:])
-    args = parser().parse_args(argv)
+    args = parser(include_routes=not (argv[:1] == ["check"] and "--hook" in argv)).parse_args(argv)
     env = current_env(args.home)
+    if args.command == "control":
+        import agent_pack_control
+
+        manager = resolve_plugin("opinion-manager", env, accept=lambda p: (p / "runtime/route_check.py").is_file())
+        return agent_pack_control.run(args, env.home, manager.path)
+    if args.command == "routes":
+        import agenthelm_routes
+
+        manager = resolve_plugin("opinion-manager", env, accept=lambda p: (p / "runtime/route_check.py").is_file())
+        return agenthelm_routes.run(args, env.home, manager.path)
     env.named_clients = frozenset(name for name in expand_clients(getattr(args, "client", None) or [])
                                   if name in client_registry.installable_ids())
     env.read_default_cli_state = args.command in ("check", "install", "update", "fix", "doctor") and not getattr(args, "hook", False)
@@ -3673,6 +3873,12 @@ def main(argv: list[str] | None = None) -> int:
             report = run_check(env, project, latest_source=args.latest, offline=args.offline,
                                max_age=0 if args.refresh else CACHE_TTL_SECONDS, reprompt=args.reprompt,
                                clients=args.client, source=args.source, migrate_hint=True)
+            if not (args.fingerprint or args.explain):
+                add_diagnostics(env, project, report)
+                if not args.offline and args.source is None:
+                    from agenthelm_marketplace import add_pin
+
+                    add_pin(env, report, DEFAULT_LATEST_URLS)
             report.pop("_latest")
             if args.fingerprint or args.explain:
                 return print_fingerprint(env, report, args, project)
@@ -3685,6 +3891,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "doctor":
             result = doctor(env, run_check(env, project, latest_source=args.latest))
             if args.output == "json":
+                if announce:
+                    announce_doctor(result)
                 print(json.dumps(result, ensure_ascii=False, indent=2))
             else:
                 for issue in result["issues"]:
@@ -3692,6 +3900,8 @@ def main(argv: list[str] | None = None) -> int:
                 for item in result["legacy"]:
                     print(f"  [legacy] {item['kind']} {item['name']}: {item['path']}")
                 print(_("没有发现问题。") if result["ok"] and not result["legacy"] else "")
+                if announce:
+                    announce_doctor()
             return 0 if result["ok"] else 1
         # install / update / migrate change things, so they always fetch fresh data; --refresh is accepted for symmetry.
         latest, origin = load_latest(env, args.latest, max_age=0)
@@ -3708,6 +3918,11 @@ def main(argv: list[str] | None = None) -> int:
                 payload["install_state_unknown"] = unread
         elif args.command == "update":
             report = run_check(env, project, latest_source=args.latest, max_age=0, clients=args.client, source=args.source)
+            latest = report["_latest"]
+            if args.only in (None, "plugins") and args.source is None:
+                from agenthelm_marketplace import add_pin
+
+                add_pin(env, report, DEFAULT_LATEST_URLS)
             origin = report["latest"]["source"]
             recovery = args.recovery_dir
             if args.apply and recovery is None and project is not None:
@@ -3724,7 +3939,7 @@ def main(argv: list[str] | None = None) -> int:
                                     child_env=env.child_environment(), env=env)
             for record in results:  # a client whose marketplace can follow the default branch: say how to pin it
                 advice = driver_text(record.get("client"), "unchanged_next", UNCHANGED_ADVICE)
-                if record["status"] == "unchanged" and advice:
+                if record["status"] == "unchanged" and advice and not record.get("next"):
                     record["next"] = advice(latest)
             payload = {"ok": step_outcome_ok(results, blockers=args.apply), "applied": args.apply, "latest": origin,
                        "steps": results, "summary": report["summary"], "market_sync": report["market_sync"]}
@@ -3782,9 +3997,14 @@ def main(argv: list[str] | None = None) -> int:
                 payload["recovery"] = str(recovery)
     except (CheckError, OSError, ValueError) as exc:
         if args.output == "json":
-            print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+            error = {"ok": False, "error": str(exc)}
+            if announce and args.command == "doctor":
+                announce_doctor(error)
+            print(json.dumps(error, ensure_ascii=False))
         else:
             print(f"error: {exc}", file=sys.stderr)
+            if announce and args.command == "doctor":
+                announce_doctor()
         return 2
     if args.output == "json":
         print(json.dumps(payload, ensure_ascii=False, indent=2))
@@ -3824,4 +4044,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(announce=True))

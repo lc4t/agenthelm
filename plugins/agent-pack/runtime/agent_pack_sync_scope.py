@@ -17,6 +17,8 @@ if str(RUNTIME_DIR) not in sys.path:
     sys.path.insert(0, str(RUNTIME_DIR))
 from i18n_agent_pack import _, N_  # noqa: E402
 
+INTERFACE_REQUIRES = (("agent-pack.native-state", "read", 1, 2),)
+
 SCOPE_FILTERS = ("user", "project", "all")
 STATE_SCHEMA = 1
 
@@ -61,9 +63,12 @@ def other_projects(home: Path, package: str) -> list[dict[str, Any]]:
             continue
         skills = data.get("skills")
         mcps = data.get("mcps")
+        # A matching personal entry is visible for impact counts but carries no ownership.
+        declared = data.get("declared_mcps", [])
+        declared = {n for n in declared if isinstance(n, str)} if isinstance(declared, list) else set()
         found.append({"package": path.stem,
                       "skills": {name for name in skills if isinstance(name, str)} if isinstance(skills, list) else set(),
-                      "mcps": {str(name) for name in mcps} if isinstance(mcps, dict) else set()})
+                      "mcps": declared | (set(mcps) if isinstance(mcps, dict) else set())})
     return found
 
 

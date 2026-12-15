@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "排除私密记录时，共享别名和标签也会隐藏从文件头识别出的记忆与流程编号。",
+    "en": "Filter memory and SOP IDs from shared aliases and tags when excluding restricted records, even if the IDs differ from filenames."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

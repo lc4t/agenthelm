@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "原生同步、迁移和去重在恢复时核对副本身份与内容，保留新增文件和未能恢复的副本，逐项报告恢复失败。",
+    "en": "Verify copy identity and content during native sync, relocation and deduplication recovery. Preserve additions and surviving copies and identify incomplete restores."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}
