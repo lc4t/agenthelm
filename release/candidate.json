@@ -1,0 +1,3133 @@
+{
+  "schema": 1,
+  "baseline": "v6.17.0",
+  "suite": "7.0.0",
+  "plugins": {
+    "agent-pack": {
+      "version": "2.0.0",
+      "source": "./plugins/agent-pack"
+    },
+    "agents-init": {
+      "version": "6.11.2",
+      "source": "./plugins/agents-init",
+      "content": {
+        "agents-init/project-contract": {
+          "version": "1.5.0",
+          "kind": "template"
+        },
+        "agents-init/project-skeleton": {
+          "version": "1.1.0",
+          "kind": "manifest"
+        }
+      }
+    },
+    "opinion-manager": {
+      "version": "0.9.0",
+      "source": "./plugins/opinion-manager",
+      "content": {
+        "opinion-manager/catalog": {
+          "version": "1.1.0",
+          "kind": "catalog"
+        }
+      }
+    },
+    "project-orchestrator": {
+      "version": "1.16.0",
+      "source": "./plugins/project-orchestrator",
+      "content": {
+        "project-orchestrator/asset-synonyms": {
+          "version": "1.1.0",
+          "kind": "sample"
+        },
+        "project-orchestrator/case-template": {
+          "version": "1.1.0",
+          "kind": "sample"
+        },
+        "project-orchestrator/sop-samples": {
+          "version": "1.0.0",
+          "kind": "sample"
+        }
+      }
+    }
+  },
+  "migrations": [
+    {
+      "plugin": "agent-pack",
+      "from": "1.17.0",
+      "to": "2.0.0",
+      "change_kind": "code",
+      "breaking": true,
+      "date": "2026-12-16",
+      "summary": "旧收据请先核实归属，资料或原生记录可能阻止回退。Claude 冲突替换须先预览，再传 --expect-plan 或 expectPlan。常规受管更新不变。 有资料状态时不能切回缺少保护的旧版。; 旧版仅有展开路径的用户包需要核实原项目。旧记录无法区分新建与沿用的链接、目录或 MCP，替换需确认，退役须逐项处理。; 旧脚本直接替换 Claude 原生同步冲突会被拒绝。已预览只需回传摘要，直接替换多一次预览。无冲突的受管更新保持原样。; 修正 formal 候选后续步骤，统一 Skill 和提醒中的采纳确认流程。试行过期后需重新展示确认。; inbox gate 和 ask 的 --peek 及 nudge status 不再创建锁文件。并发更新或状态异常时明确提示无法判断。; agenthelm doctor 自 7.0.0 起弃用，仍可使用。移除版本未定，JSON 中的 removal 为 null。请改用 agenthelm check 并读取 diagnostics。; check 和 update 提示 Codex 市场固定旧标签的已确认差异。更新后逐项核对插件版本，部分升级不再报告为成功。; 命令行和项目维护在安装、更新或切换前检查实际加载的运行时模块。遇到混装请保留记录，使用可信完整包重新预览。; 请一起升级 agent-pack 和 project-orchestrator。新版宿主阻止旧首页和不兼容的资料操作，回退前检查本机资料状态。脚本请区分 items_pending、未知值 null 与真零，仅在信任项目时显式运行 progress。; 新版安装器从 npm 和离线发布包新建同版用户运行时时选取相同文件。已有安装仍按原摘要完整核对。; 切换前保护同名项目的旧收据和跨存储归属，保留无记录时的显式回退。; 先检查运行时清单、声明和摘要路径，再读取或复制。拒绝链接替换并保留当前版本。; 静态清单区分设置和会话证据。显式授权后可对一个匹配快照的可信 stdio 服务分页发现工具，并与导入的客户端记录分别显示。; 显式 check 汇总安装和项目能力诊断。agenthelm doctor 暂时保留并提示改用 check。新增只读 routes check，按项目、客户端和来源核对 Opinion 的 Skill 引用。; 按项目和实际存储分别核对同名 MCP 的更新、退役与去重，保留另一处的归属证据。; 核实旧启动器的项目身份时保留个人条目和运行文件，按原存储独立更新混合安装。; 核对旧版完整导出包与原条目，支持首次改源后按类型更新。缺少项目身份证据时仍需单独核实，补录记录与执行更新分开确认。; 旧版项目 MCP 改源后，可按原位置和目标摘要显式替换独立条目，保留全局归属与其他项目。; 沿用已有替换授权定向更新可核实的本地项目服务，提示全局包仍未绑定。支持分别核实两个旧项目的独立同名条目。; 在迁移和去重前核对实际加载的原生读写模块，拒绝混装生成退役计划或改写收据，保留独立盘点。; Claude 同名内容冲突时，中文提示会说明如何预览和确认替换，以及原内容的去向。; 恢复可验证的旧版原位升级和外部包关联迁移。未能证明项目身份时仅核对内容，可显式复核原记录，保留原存储和个人服务。; 同名项目共用 Claude 收据时，原项目核实身份后，另一项目可在原存储重装其子记录中缺失的旧版未决 MCP。重装仍需明确授权，同批替换冲突仍须确认计划摘要。; Claude 原生同步核对项目与安装证据，拒绝接管遗留或归属不明的包，保留个人条目与本地凭据，升级前提示手工恢复步骤。; 原生同步从规划起核对配置与归属，拒绝覆盖规划后被替换的 MCP 条目。; 原生同步和协调支持跨进程核对预览摘要，识别目标、配置及范围变化。; 同步和协调按最终回读列出待核实目标，诊断按实际存储核对竞争归属并区分包指纹与内容差异。; Claude 原生同步工具拒绝未声明的参数。摘要请传 expectPlan，误填 expect_plan 或 plan_digest 会停止写入。核实项目身份后，明确授权重装缺失的旧版未决目标无需摘要，同批有冲突替换仍须确认。; 限制独立记录的用户级权限，事务写入前后核对归属。旧项目核实会检查已完成的定向退役与迁移。; 迁移预览把显式选择的非默认驱动纳入路由检查，归属冲突、未知路由和越界路径仍阻止归档。; 此前表述（适用范围已由本次 agent-pack.native-sync 补充说明修订）「原生预览给出本次确认摘要，拒绝无效或空的显式确认。保留无摘要直接调用及其跨进程限制。」; 独立探测前拒绝与连接状态矛盾的客户端工具清单，避免误报授权差异。; Claude 用户级服务探测遵守所选项目的停用设置，工具分页遇到授权要求时单独核对授权和连接。; 单入口工具检测增加离线目标摘要确认、受限 stdio 参数和公开 HTTPS 端点，支持按需展开筛查后的说明及读取 Claude Agent SDK 状态样例。外部记录标为未核验。; 新增 Claude Code 项目 Skill 与 MCP 开关的离线预览、确认和恢复。迁移和去重复核归属、文件与目标，逐项报告恢复失败。旧包名记录需手工核实。; 按实际存储和项目身份判断同名服务冲突，同名目录可显式管理独立的项目级条目。; 独立核对 local 与 file 的项目替换，预览列出后续受管的新目标。按实际写入记录支持再次维护，单独报告待更新的用户包启动配置。; 核对项目收据读取和发布入口的来源，保留写后核验失败时的回滚和部分恢复报告。; 迁移和去重保留项目内链接存储的兼容性，归档与恢复核对已验证的实际目录。; 原生同步与 Skill 迁移在回滚时保留已被替换或含新增文件的父目录，并列出未恢复路径。; 新增按项目和客户端筛选的离线静态清单，区分同名来源、共享文件与跨端 Skill 差异。修复项目内 Skill 根软链导致的漏报和 doctor 过期误报。; 旧版个人服务和同步盘副本保留原位置与核对证据，来源变更或移除后报告待处理项，避免未经确认的接管和退役。; 原生同步、迁移和去重在恢复时核对副本身份与内容，保留新增文件和未能恢复的副本，逐项报告恢复失败。; 同步盘项目 Skill 在复制前后核对来源和规划内容，拒绝发布规划后改变的副本。; 按用户 Skill 的实际链接核对归属。保留不同包之间已确认的单链接替换，阻止旧记录退役新链接。; 修复系统临时目录经过符号链接时，Claude 原生同步、差异诊断和 MCP 工具独立探测可能失败的问题。用户路径的安全检查保持不变。; 随 agent-pack 标明原生调用、收据读取与写回各自需要的接口范围。; 保留 doctor 原有的配置错误退出码，并登记双语原生升级指南。; 在调用和切换前检查原生接口与收据格式，保留独立查询。升级和恢复步骤见 agent-pack/references/native-interfaces.md。; 将发布原生收据的归属模块纳入写入范围检查，缺少兼容声明时停止写回。",
+      "summary_en": "With asset state present, runtime use blocks rollback to a legacy version without the required privacy safeguards.; Verify the original project for legacy packages with only expanded paths. Indistinguishable kept and created links, directories and MCP entries require explicit replacement or individual manual retirement.; Old scripts that directly replace Claude native conflicts now fail. Pass the reviewed digest or add one preview for direct replacements. Conflict-free managed updates are unchanged.; Correct next steps for formal candidates and align Skill and hook guidance on explicit adoption. Expired trials require fresh review.; Inbox gate and ask peeks and nudge status no longer create lock files. They flag uncertain results during updates or when state is unreadable.; agenthelm doctor is deprecated as of 7.0.0 and remains available. No removal version has been set, so removal is null in JSON. Use agenthelm check and read diagnostics.; Show confirmed older Codex marketplace pins in check and update. Verify plugin versions after an update and report incomplete upgrades.; Check the loaded runtime module before installing, updating or switching from the CLI or project maintenance. Preserve receipts and preview again from a complete trusted package if copies are mixed.; Upgrade agent-pack and project-orchestrator together. The host blocks legacy home and incompatible asset actions and checks local asset state before rollback. Scripts must distinguish items_pending, unknown null counts and zero. Run progress explicitly only in trusted projects.; Use the same files for new user runtimes installed from npm and offline bundles of the same release. Keep checking existing installations against their original digests.; Protect legacy and cross-store ownership during runtime switches while preserving explicit rollback without receipts.; Check paths to runtime manifests, declarations and digested files before reading or copying them. Reject substituted links and keep the current runtime.; Distinguish settings from session evidence in static inventory. With explicit consent, discover tools on one trusted stdio server matching a snapshot and compare them with a supplied client observation.; Explicit check includes installation and project capability diagnostics. The deprecated agenthelm doctor alias still works. Read-only routes check verifies Opinion Skill references by project, client and source.; Track updates, retirement and deduplication by project and MCP store, retaining evidence for the other location.; Keep personal launcher entries and runtime files during project verification and update mixed legacy installations in their original stores.; Verify the original full export and live entries for partial updates after source changes. Unbound packages still need separate identity review before an update.; Allow explicit replacement of verified legacy project entries in their original stores after source changes. Preserve global ownership and other projects.; Honor existing replacement permission for verified local project entries and report the remaining global package review. Allow independent legacy projects to review same-name entries separately.; Verify the loaded native readers and writers before relocation and deduplication. Mixed copies cannot plan retirements or rewrite receipts. Inventory remains available.; Explain in Chinese how to preview and confirm replacements for conflicting Claude entries and where the originals go.; Restore verified in-place upgrades and external package migration. Check unbound installations without claiming them and support explicit receipt review while preserving stores and personal entries.; After identity review of the original Claude project, a same-named project can again reinstall missing legacy MCP entries listed in its own nested receipt. Reinstallation in the recorded store requires explicit permission. Conflict replacements in the batch still require the reviewed plan digest.; Check project and installation evidence in Claude native sync, block unverified takeovers, preserve personal entries and credentials, and explain manual recovery for older installations.; Bind native sync to the reviewed configuration and ownership from planning onward, protecting later MCP edits.; Verify a reviewed native sync or reconcile digest across processes and detect changes to targets, configuration and scope.; Report outstanding entries from sync and reconcile readback. Check claims in recorded stores and distinguish manifest fingerprints from runtime changes.; Claude native sync tools reject undeclared arguments. Pass the digest as expectPlan. Using expect_plan or plan_digest blocks writes. After identity review, authorized reinstalls of missing unverified legacy targets need no digest unless the batch also replaces a conflict.; Constrain independent project receipts, validate ownership before and after publication, and recheck completed moves and retirements during legacy review.; Include explicitly selected non-default drivers in relocation route checks and keep conflicting claims, unknown routes and unsafe paths blocked.; Earlier wording (qualified by this release’s agent-pack.native-sync supplement) “Show how to confirm the reviewed native preview and reject invalid or null confirmations. Direct calls without a digest still cannot verify a previous preview.”; Reject contradictory client tool lists before probing to avoid false authorization differences.; Respect project disables for Claude user server probes and distinguish authorization during pagination from connection evidence.; Confirm a reviewed target digest for bounded stdio arguments or public HTTPS discovery. Show screened descriptions on request and read selected Claude Agent SDK observations as unverified imports.; Preview, confirm and restore Claude Code project Skill and MCP switches offline. Moves and deduplication verify ownership, files and targets and report incomplete recovery. Review legacy slug-only ownership manually.; Check server conflicts by store and project identity, allowing separate project entries in directories with matching names.; Review local and file replacements independently, disclose ongoing management of each new target, retain verified writes for later maintenance and report pending launcher package updates separately.; Verify where project receipts are read and published while preserving rollback and partial recovery reports after failed read-back.; Preserve in-project linked Skill stores and verify physical directories for archive and recovery during relocation and deduplication.; Report incomplete rollback when native sync or Skill relocation leaves a newly created parent in place after a replacement or an external addition.; Add an offline inventory by project and client, distinguishing same-name sources, shared files and cross-client Skill differences. Fix missed in-project Skill root symlinks and false stale reports in doctor.; Keep location and comparison evidence for ambiguous legacy servers and synced copies. Report pending updates and removals without claiming or deleting personal entries.; Verify copy identity and content during native sync, relocation and deduplication recovery. Preserve additions and surviving copies and identify incomplete restores.; Recheck synchronized project Skill sources and staged content against the plan before publishing.; Verify the actual user Skill link. Allow confirmed single-link replacements between packages and prevent stale receipts from retiring the new link.; Fix Claude native sync, drift checks and independent MCP tool discovery when the system temporary directory uses a symbolic link. Keep all checks on user paths unchanged.; Ship explicit interface requirements for native calls, receipt reads and writes with agent-pack.; Preserve existing doctor exit codes for configuration errors and register both native upgrade guides.; Check native contracts and receipt formats before native operations and guard runtime switches. See agent-pack/references/native-interfaces.en.md for upgrades and recovery.; Check the ownership module as a native receipt writer and stop publication if its write requirement is missing or incompatible.",
+      "declaration": 2,
+      "actions": [
+        "先用可信新版执行 agenthelm runtime status --offline，核对来源、current 和目标版本。停用旧写入器，私下备份资料状态、原生收据和配置。先预览 agenthelm runtime use <版本>。有资料状态或无法排除风险时，切回缺少保护的旧版会退出 2 并保留 current。不要清缓存或改用旧命令绕过。",
+        "保留现场。用可信新版预览 agenthelm runtime use <已安装的兼容版本>，核对后加 --apply，再查 runtime status --offline。若未安装，用可信完整包内 python3 <目录>/plugins/agent-pack/runtime/agenthelm.py runtime install 预览后加 --apply。切换不恢复数据，独立旧程序仍可能切回。详见 agent-pack/references/project-compatibility.md (English: project-compatibility.en.md)。",
+        "Use a trusted new host to check agenthelm runtime status --offline, stop old writers and back up state. If asset state blocks legacy rollback (exit 2), keep current and the caches intact. Preview agenthelm runtime use <compatible-version>, review, add --apply and recheck status. See project-compatibility.en.md to reinstall safely. A standalone old host can still switch.",
+        "私下备份归属记录、包、链接和实际配置。仅有展开路径的旧包须从可信历史核实原项目。用原 --project、--scope、--only 和 --project-store 预览 --verify-legacy，核对后用原参数附 --apply --expect-plan <本次摘要>，仅补录身份。",
+        "保留 pending 以及不能证明创建权的 MCP、Skill 链接和目录。需退役时逐项核实并手动处理。确需替换时按原选择预览 --replace-mcp 或 --replace-skills，核对后附 --apply --expect-plan <本次摘要>。只持续管理实际替换的新目标。",
+        "核对 applied 和 complete，载体未决时另行核实全局包。回退前停写并私下备份两处存储及状态。旧版写回会丢失按位置保存的证据，避免交替写入。仅在核对无后续修改后成套恢复对应快照。",
+        "升级前暂停旧写入脚本，核实命令和 MCP 服务均已更新。Claude 原生 sync / reconcile 和 agent_pack_sync / agent_pack_reconcile 实际替换冲突时须保留替换授权并确认摘要。独立旧程序仍能按旧规则写入。",
+        "已有预览请核对 operations 和 management 中的范围、目标及后续更新和退役权限。在原 --apply 命令上加 --expect-plan <该次 plan_digest>，MCP 在 apply=true 时多传 expectPlan。原来直接替换的脚本先多做一次预览，保留替换选项，去掉 --apply 或设 apply=false。计划有变须重新核对，禁止自动补签或降级重试。",
+        "Pause old writers and verify both the command and MCP service have been updated. Claude native sync / reconcile and agent_pack_sync / agent_pack_reconcile require both replacement permission and the reviewed digest for conflicts. Standalone older writers still follow their own rules.",
+        "Review scope, targets and future update and retirement rights in operations and management. Add --expect-plan <reviewed plan_digest> to the original --apply command or pass expectPlan with apply=true. Direct replacement scripts need one extra preview with the same replacement options and no --apply or with apply=false. Review changed plans again. Never auto-confirm or retry without confirmation.",
+        "仅实际替换冲突新增摘要要求。常规受管更新不加步骤。旧记录的 --verify-legacy 核实和摘要确认要求不变。Only actual conflict replacements gain a digest requirement. Routine managed updates need no extra step. Existing --verify-legacy review and digest requirements still apply.",
+        "agenthelm runtime status --offline",
+        "agent-pack + project-orchestrator → agent-pack/references/project-compatibility.md (English: project-compatibility.en.md)",
+        "切换前停用旧写入器，私下备份各主目录的原生收据、配置与项目。即使仅有 6.17 收据，旧版也可能误删同名项目的个人服务。已发现或不能排除收据且目标写入不兼容时，保留 current 和记录，用可信新版预览 agenthelm runtime use <兼容版本>，核对后加 --apply 并用 agenthelm runtime status --offline 复查。另查历史自定义 home。恢复见 agent-pack/references/native-interfaces.md。",
+        "Stop old writers and back up receipts and settings in every home. Even 6.17 receipts can lead an old writer to retire a personal service in a same-name project. Preserve current and all records on refusal. Use a compatible host and check previous custom homes separately. See agent-pack/references/native-interfaces.en.md for recovery.",
+        "agent-pack/references/native-interfaces.md (English: native-interfaces.en.md)"
+      ],
+      "user_action_required": [
+        {
+          "what": "回退前用可信新版核对运行来源和资料状态。受限时保留 current，选择已核实的兼容安装并复查 runtime status --offline。",
+          "session": "current"
+        },
+        {
+          "what": "仅有展开路径的旧包需核实可信历史，并用 --verify-legacy 预览及摘要确认原项目。",
+          "session": "current"
+        },
+        {
+          "what": "无法证明创建权的旧条目需逐项手动退役。需要替换时按原范围预览 --replace-skills 或 --replace-mcp 并确认。",
+          "session": "current"
+        },
+        {
+          "what": "回退前备份归属、包与各实际存储。核对回退后是否有旧版写入，缺证据时保留原件并重新核实。",
+          "session": "current"
+        },
+        {
+          "what": "更新直接替换 Claude 冲突的旧自动化。保留授权，先预览，核对后用 --expect-plan 或 expectPlan 回传本次 plan_digest。Update Claude conflict replacement scripts to keep permission, preview and pass the reviewed plan_digest via --expect-plan or expectPlan.",
+          "session": "current"
+        }
+      ],
+      "touches": [
+        ".claude/settings.local.json"
+      ],
+      "template_changes": [],
+      "default_for_existing": "on"
+    },
+    {
+      "plugin": "agents-init",
+      "from": "6.11.1",
+      "to": "6.11.2",
+      "change_kind": "code",
+      "breaking": false,
+      "date": "2026-12-16",
+      "summary": "台账可按项目选择收录或排除私密资料，始终跳过禁读路径。新增只读关系图索引、中英文全文检索和自定义 Case 编号匹配。",
+      "summary_en": "Choose whether to index private material per project. Forbidden paths always stay excluded. Add a read-only graph index, Chinese and English full-text search and custom Case ID matching.",
+      "declaration": 2,
+      "actions": [],
+      "user_action_required": [],
+      "touches": [
+        "work.case.id_pattern"
+      ],
+      "template_changes": [],
+      "default_for_existing": "off"
+    },
+    {
+      "plugin": "opinion-manager",
+      "from": "0.8.0",
+      "to": "0.9.0",
+      "change_kind": "code",
+      "breaking": false,
+      "date": "2026-12-16",
+      "summary": "修正 formal 候选后续步骤，统一 Skill 和提醒中的采纳确认流程。试行过期后需重新展示确认。; inbox gate 和 ask 的 --peek 及 nudge status 不再创建锁文件。并发更新或状态异常时明确提示无法判断。; 显式 check 汇总安装和项目能力诊断。agenthelm doctor 暂时保留并提示改用 check。新增只读 routes check，按项目、客户端和来源核对 Opinion 的 Skill 引用。",
+      "summary_en": "Correct next steps for formal candidates and align Skill and hook guidance on explicit adoption. Expired trials require fresh review.; Inbox gate and ask peeks and nudge status no longer create lock files. They flag uncertain results during updates or when state is unreadable.; Explicit check includes installation and project capability diagnostics. The deprecated agenthelm doctor alias still works. Read-only routes check verifies Opinion Skill references by project, client and source.",
+      "declaration": 2,
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "template_changes": [],
+      "default_for_existing": "on"
+    },
+    {
+      "plugin": "project-orchestrator",
+      "from": "1.15.0",
+      "to": "1.16.0",
+      "change_kind": "code",
+      "breaking": false,
+      "date": "2026-12-16",
+      "summary": "保留 wf.py。项目查找可跨进程按序号操作、打印纯路径、查看最近改动和多层引用。项目菜单和扩展可独立于 WF 启动。; 项目检查复用只读诊断，插件更新逐项核对目标版本并报告未确认结果。; 中文紧邻的受限记忆和流程编号也会脱敏，保留相近的合法编号。; 台账可按项目选择收录或排除私密资料，始终跳过禁读路径。新增只读关系图索引、中英文全文检索和自定义 Case 编号匹配。; 台账、序号和离线页写入前核对归属，保留来源不明或被替换的文件。确认新库可用后才清理旧缓存，并报告各文件处理结果。; 新版台账、序号与离线页按格式隔离。显式选择收录范围时核验并清理旧缓存。旧版仍可重扫有权访问的源文件。; 保留原检索范围，保护扫描根内的记忆和流程，排除云占位与可识别引用。旧索引自动刷新后请重新查找和导出。; 排除私密记录时，共享别名和标签也会隐藏从文件头识别出的记忆与流程编号。; 修复同名私密文件导致共享文档从默认图谱、检索和离线页消失的问题。按完整来源路径识别文档，继续隐藏受限引用。; 新增离线关系图概览、检索、邻域、溯源和最短路径查询。默认隐藏私密元数据，收紧策略后阻止复用旧查找序号。; 静态首页无法核实资料边界时使用通用标题，子菜单沿用脱敏后的名称，避免显示受限编号。; 重建或导出在配置解析时失败会核对项目归属并作废受管页面与序号。只读检查和预览保留文件并拒用失效结果。; 菜单可选择台账收录范围、重建并查询或导出脱敏图谱，校验查找序号并按完整计数巡检。; 新版首次查找前识别旧 v3 台账丢失的收录选择，避免自动扩大扫描范围。; 命令行和项目维护在安装、更新或切换前检查实际加载的运行时模块。遇到混装请保留记录，使用可信完整包重新预览。; 新增 project graph view，从完整默认快照生成项目外单文件离线图。中英文详情说明关系和依据，分别显示筛选命中量、折叠后显示量及邻居数。隐藏私密占位时同步更新统计。; 拒绝项目、记忆与收录策略中的重复 JSON 键，防止旧序号恢复，首页在摘要路径不明时停止读取图谱。; 图谱和维护菜单在确认前复核项目与收录策略。菜单 5 可只读预览索引，完整检查需显式选择。已拒绝的旧序号须重新查找。; 项目首页新增离线状态概览和版本化 JSON，按权限汇总事项、检查、资料图谱与技能和 MCP 证据。首页不再启动事项适配器，需要时显式运行 progress。; 项目命令、指南和离线图共用标题脱敏规则。无法核实资料边界时使用通用名称，避免标题和提示带出受限编号或目录名。; 回退说明补充早期开发版缓存的检查方法，涵盖旧版可单独读取的序号和哈希。; 回到首页或再次进入查找页后，序号仍校验原列表，防止误操作其他终端刚替换的结果。; 查找菜单和 WF 校验原始结果批次，序号被覆盖后提示重新查找，快捷操作执行前也会复核。; 核对早期 v3 查找序号与项目、原库的关联。保留无法确认归属的旧页面及缓存，并报告清理未确认。; 显式 check 汇总安装和项目能力诊断。agenthelm doctor 暂时保留并提示改用 check。新增只读 routes check，按项目、客户端和来源核对 Opinion 的 Skill 引用。; 普通目录可离线盘点多个项目，按项目 ID 刷新选择，核对分层证据并预览、停用或恢复 Claude 项目扩展。; 项目编排 Skill 按任务读取专题。项目自管记忆时，health 和随包 memory.py check 只计声明的启动文件，不读取条目和摘要正文或生成索引。超限分析在遍历前排除禁读路径，并提示无法计量的文件。; 写入前复验事项权限类型和工具依赖，流程预检区分静态来源和会话状态，步骤与私密确认遵守项目写保护。",
+      "summary_en": "Keep wf.py available. Project search now supports numbered actions across processes, plain paths, recent changes and multi-level references. The project menu and extensions start independently of WF.; Show read-only diagnostics and verify each plugin update against its target in the project menu.; Redact restricted memory and SOP IDs adjacent to Chinese text while preserving distinct similar IDs.; Choose whether to index private material per project. Forbidden paths always stay excluded. Add a read-only graph index, Chinese and English full-text search and custom Case ID matching.; Verify ownership before updating the ledger, numbers or offline page. Preserve unknown or replaced files. Retire old caches after verifying the new ledger and report file outcomes.; Separate ledgers, result numbers and offline pages by cache format. Explicit scope changes retire verified legacy caches. Older versions can still rescan accessible sources.; Preserve local search scope, protect overlapping memory and SOP records and omit cloud placeholders and identifying references. Search and export again after automatic index refresh.; Filter memory and SOP IDs from shared aliases and tags when excluding restricted records, even if the IDs differ from filenames.; Keep shared documents visible in the default graph, search results and offline pages when a private file has the same name. Use full source paths and keep restricted references hidden.; Add offline graph overview, search, neighbors, lineage and shortest paths. Hide private metadata by default and invalidate result numbers when access rules tighten.; Use a generic home title when static checks cannot verify visibility. Reuse the redacted name in submenus to keep restricted IDs private.; Verify cache ownership and retire managed pages and numbers on early rebuild or export failure. Read-only checks and previews preserve files and reject stale results.; Select indexing scope, rebuild, query and export a redacted graph from the menu. Validate result numbers and use full audit counts.; Check for missing collection preferences in older v3 caches before the first lookup to avoid silently widening scope.; Check the loaded runtime module before installing, updating or switching from the CLI or project maintenance. Preserve receipts and preview again from a complete trusted package if copies are mixed.; Add project graph view to export the full default snapshot to a single offline file outside the project. Bilingual details explain relationships and evidence. Separate matches from displayed nodes and distinguish visible from all neighbors. Counts follow the privacy switch.; Reject duplicate JSON keys in project, memory and collection policies. Prevent stale number reuse and skip home graph reads when summary paths are uncertain.; Recheck the project and policy before menu confirmation. Menu 5 previews the index without side effects and runs full checks on request. Search again after a rejected policy.; Add an offline project home and versioned JSON for visible progress, checks, graph, Skills and MCP evidence. Home no longer runs item adapters. Use progress explicitly when needed.; Apply the same project title checks to commands, the guide and offline graphs. Use a generic label when visibility is unknown and keep restricted IDs and directory names out of headings and hints.; Explain how to check for earlier development caches before a rollback, including result numbers and hashes older versions can read separately.; Keep checking the displayed search batch after returning home or reopening Find to avoid acting on another terminal’s replacement list.; Bind menu and WF actions to the displayed search batch, prompt for a new search after replacement and recheck shortcuts before execution.; Check earlier v3 result numbers against the project and original ledger. Preserve unverifiable pages and caches and report unconfirmed cleanup.; Explicit check includes installation and project capability diagnostics. The deprecated agenthelm doctor alias still works. Read-only routes check verifies Opinion Skill references by project, client and source.; Inspect multiple directories offline, refresh by project ID, review evidence and preview, disable or restore Claude project extensions.; The project orchestration skill loads topic guides on demand. For project-managed memory, health and the bundled memory.py check measure only declared startup files without reading entries or summary contents or generating an index. Overrun analysis prunes forbidden paths before traversal and flags incomplete totals.; Revalidate item write permissions and tool dependencies before writing, distinguish static evidence in SOP preflight and respect project ownership for steps and private confirmations.",
+      "declaration": 2,
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "template_changes": [],
+      "default_for_existing": "on"
+    }
+  ],
+  "changelog": "## 2026-12-16 — agenthelm 7.0.0\n\n### agent-pack 2.0.0\n\n- 修正 formal 候选后续步骤，统一 Skill 和提醒中的采纳确认流程。试行过期后需重新展示确认。\n- inbox gate 和 ask 的 --peek 及 nudge status 不再创建锁文件。并发更新或状态异常时明确提示无法判断。\n- agenthelm doctor 自 7.0.0 起弃用，仍可使用。移除版本未定，JSON 中的 removal 为 null。请改用 agenthelm check 并读取 diagnostics。\n- check 和 update 提示 Codex 市场固定旧标签的已确认差异。更新后逐项核对插件版本，部分升级不再报告为成功。\n- 命令行和项目维护在安装、更新或切换前检查实际加载的运行时模块。遇到混装请保留记录，使用可信完整包重新预览。\n- 请一起升级 agent-pack 和 project-orchestrator。新版宿主阻止旧首页和不兼容的资料操作，回退前检查本机资料状态。脚本请区分 items_pending、未知值 null 与真零，仅在信任项目时显式运行 progress。\n- 新版安装器从 npm 和离线发布包新建同版用户运行时时选取相同文件。已有安装仍按原摘要完整核对。\n- 切换前保护同名项目的旧收据和跨存储归属，保留无记录时的显式回退。\n- 先检查运行时清单、声明和摘要路径，再读取或复制。拒绝链接替换并保留当前版本。\n- 有资料状态时不能切回缺少保护的旧版。\n- 静态清单区分设置和会话证据。显式授权后可对一个匹配快照的可信 stdio 服务分页发现工具，并与导入的客户端记录分别显示。\n- 显式 check 汇总安装和项目能力诊断。agenthelm doctor 暂时保留并提示改用 check。新增只读 routes check，按项目、客户端和来源核对 Opinion 的 Skill 引用。\n- 按项目和实际存储分别核对同名 MCP 的更新、退役与去重，保留另一处的归属证据。\n- 核实旧启动器的项目身份时保留个人条目和运行文件，按原存储独立更新混合安装。\n- 旧版仅有展开路径的用户包需要核实原项目。旧记录无法区分新建与沿用的链接、目录或 MCP，替换需确认，退役须逐项处理。\n- 核对旧版完整导出包与原条目，支持首次改源后按类型更新。缺少项目身份证据时仍需单独核实，补录记录与执行更新分开确认。\n- 旧版项目 MCP 改源后，可按原位置和目标摘要显式替换独立条目，保留全局归属与其他项目。\n- 沿用已有替换授权定向更新可核实的本地项目服务，提示全局包仍未绑定。支持分别核实两个旧项目的独立同名条目。\n- 在迁移和去重前核对实际加载的原生读写模块，拒绝混装生成退役计划或改写收据，保留独立盘点。\n- 旧脚本直接替换 Claude 原生同步冲突会被拒绝。已预览只需回传摘要，直接替换多一次预览。无冲突的受管更新保持原样。\n- Claude 同名内容冲突时，中文提示会说明如何预览和确认替换，以及原内容的去向。\n- 恢复可验证的旧版原位升级和外部包关联迁移。未能证明项目身份时仅核对内容，可显式复核原记录，保留原存储和个人服务。\n- 同名项目共用 Claude 收据时，原项目核实身份后，另一项目可在原存储重装其子记录中缺失的旧版未决 MCP。重装仍需明确授权，同批替换冲突仍须确认计划摘要。\n- Claude 原生同步核对项目与安装证据，拒绝接管遗留或归属不明的包，保留个人条目与本地凭据，升级前提示手工恢复步骤。\n- 原生同步从规划起核对配置与归属，拒绝覆盖规划后被替换的 MCP 条目。\n- 原生同步和协调支持跨进程核对预览摘要，识别目标、配置及范围变化。\n- 同步和协调按最终回读列出待核实目标，诊断按实际存储核对竞争归属并区分包指纹与内容差异。\n- Claude 原生同步工具拒绝未声明的参数。摘要请传 expectPlan，误填 expect_plan 或 plan_digest 会停止写入。核实项目身份后，明确授权重装缺失的旧版未决目标无需摘要，同批有冲突替换仍须确认。\n- 限制独立记录的用户级权限，事务写入前后核对归属。旧项目核实会检查已完成的定向退役与迁移。\n- 迁移预览把显式选择的非默认驱动纳入路由检查，归属冲突、未知路由和越界路径仍阻止归档。\n- 此前表述（适用范围已由本次 agent-pack.native-sync 补充说明修订）「原生预览给出本次确认摘要，拒绝无效或空的显式确认。保留无摘要直接调用及其跨进程限制。」\n- 独立探测前拒绝与连接状态矛盾的客户端工具清单，避免误报授权差异。\n- Claude 用户级服务探测遵守所选项目的停用设置，工具分页遇到授权要求时单独核对授权和连接。\n- 单入口工具检测增加离线目标摘要确认、受限 stdio 参数和公开 HTTPS 端点，支持按需展开筛查后的说明及读取 Claude Agent SDK 状态样例。外部记录标为未核验。\n- 新增 Claude Code 项目 Skill 与 MCP 开关的离线预览、确认和恢复。迁移和去重复核归属、文件与目标，逐项报告恢复失败。旧包名记录需手工核实。\n- 按实际存储和项目身份判断同名服务冲突，同名目录可显式管理独立的项目级条目。\n- 独立核对 local 与 file 的项目替换，预览列出后续受管的新目标。按实际写入记录支持再次维护，单独报告待更新的用户包启动配置。\n- 核对项目收据读取和发布入口的来源，保留写后核验失败时的回滚和部分恢复报告。\n- 迁移和去重保留项目内链接存储的兼容性，归档与恢复核对已验证的实际目录。\n- 原生同步与 Skill 迁移在回滚时保留已被替换或含新增文件的父目录，并列出未恢复路径。\n- 新增按项目和客户端筛选的离线静态清单，区分同名来源、共享文件与跨端 Skill 差异。修复项目内 Skill 根软链导致的漏报和 doctor 过期误报。\n- 旧版个人服务和同步盘副本保留原位置与核对证据，来源变更或移除后报告待处理项，避免未经确认的接管和退役。\n- 原生同步、迁移和去重在恢复时核对副本身份与内容，保留新增文件和未能恢复的副本，逐项报告恢复失败。\n- 同步盘项目 Skill 在复制前后核对来源和规划内容，拒绝发布规划后改变的副本。\n- 按用户 Skill 的实际链接核对归属。保留不同包之间已确认的单链接替换，阻止旧记录退役新链接。\n- 修复系统临时目录经过符号链接时，Claude 原生同步、差异诊断和 MCP 工具独立探测可能失败的问题。用户路径的安全检查保持不变。\n- 随 agent-pack 标明原生调用、收据读取与写回各自需要的接口范围。\n- 保留 doctor 原有的配置错误退出码，并登记双语原生升级指南。\n- 在调用和切换前检查原生接口与收据格式，保留独立查询。升级和恢复步骤见 agent-pack/references/native-interfaces.md。\n- 将发布原生收据的归属模块纳入写入范围检查，缺少兼容声明时停止写回。\n\n### agents-init 6.11.2\n\n- 台账可按项目选择收录或排除私密资料，始终跳过禁读路径。新增只读关系图索引、中英文全文检索和自定义 Case 编号匹配。\n\n### opinion-manager 0.9.0\n\n- 修正 formal 候选后续步骤，统一 Skill 和提醒中的采纳确认流程。试行过期后需重新展示确认。\n- inbox gate 和 ask 的 --peek 及 nudge status 不再创建锁文件。并发更新或状态异常时明确提示无法判断。\n- 显式 check 汇总安装和项目能力诊断。agenthelm doctor 暂时保留并提示改用 check。新增只读 routes check，按项目、客户端和来源核对 Opinion 的 Skill 引用。\n\n### project-orchestrator 1.16.0\n\n- 保留 wf.py。项目查找可跨进程按序号操作、打印纯路径、查看最近改动和多层引用。项目菜单和扩展可独立于 WF 启动。\n- 项目检查复用只读诊断，插件更新逐项核对目标版本并报告未确认结果。\n- 中文紧邻的受限记忆和流程编号也会脱敏，保留相近的合法编号。\n- 台账可按项目选择收录或排除私密资料，始终跳过禁读路径。新增只读关系图索引、中英文全文检索和自定义 Case 编号匹配。\n- 台账、序号和离线页写入前核对归属，保留来源不明或被替换的文件。确认新库可用后才清理旧缓存，并报告各文件处理结果。\n- 新版台账、序号与离线页按格式隔离。显式选择收录范围时核验并清理旧缓存。旧版仍可重扫有权访问的源文件。\n- 保留原检索范围，保护扫描根内的记忆和流程，排除云占位与可识别引用。旧索引自动刷新后请重新查找和导出。\n- 排除私密记录时，共享别名和标签也会隐藏从文件头识别出的记忆与流程编号。\n- 修复同名私密文件导致共享文档从默认图谱、检索和离线页消失的问题。按完整来源路径识别文档，继续隐藏受限引用。\n- 新增离线关系图概览、检索、邻域、溯源和最短路径查询。默认隐藏私密元数据，收紧策略后阻止复用旧查找序号。\n- 静态首页无法核实资料边界时使用通用标题，子菜单沿用脱敏后的名称，避免显示受限编号。\n- 重建或导出在配置解析时失败会核对项目归属并作废受管页面与序号。只读检查和预览保留文件并拒用失效结果。\n- 菜单可选择台账收录范围、重建并查询或导出脱敏图谱，校验查找序号并按完整计数巡检。\n- 新版首次查找前识别旧 v3 台账丢失的收录选择，避免自动扩大扫描范围。\n- 命令行和项目维护在安装、更新或切换前检查实际加载的运行时模块。遇到混装请保留记录，使用可信完整包重新预览。\n- 新增 project graph view，从完整默认快照生成项目外单文件离线图。中英文详情说明关系和依据，分别显示筛选命中量、折叠后显示量及邻居数。隐藏私密占位时同步更新统计。\n- 拒绝项目、记忆与收录策略中的重复 JSON 键，防止旧序号恢复，首页在摘要路径不明时停止读取图谱。\n- 图谱和维护菜单在确认前复核项目与收录策略。菜单 5 可只读预览索引，完整检查需显式选择。已拒绝的旧序号须重新查找。\n- 项目首页新增离线状态概览和版本化 JSON，按权限汇总事项、检查、资料图谱与技能和 MCP 证据。首页不再启动事项适配器，需要时显式运行 progress。\n- 项目命令、指南和离线图共用标题脱敏规则。无法核实资料边界时使用通用名称，避免标题和提示带出受限编号或目录名。\n- 回退说明补充早期开发版缓存的检查方法，涵盖旧版可单独读取的序号和哈希。\n- 回到首页或再次进入查找页后，序号仍校验原列表，防止误操作其他终端刚替换的结果。\n- 查找菜单和 WF 校验原始结果批次，序号被覆盖后提示重新查找，快捷操作执行前也会复核。\n- 核对早期 v3 查找序号与项目、原库的关联。保留无法确认归属的旧页面及缓存，并报告清理未确认。\n- 显式 check 汇总安装和项目能力诊断。agenthelm doctor 暂时保留并提示改用 check。新增只读 routes check，按项目、客户端和来源核对 Opinion 的 Skill 引用。\n- 普通目录可离线盘点多个项目，按项目 ID 刷新选择，核对分层证据并预览、停用或恢复 Claude 项目扩展。\n- 项目编排 Skill 按任务读取专题。项目自管记忆时，health 和随包 memory.py check 只计声明的启动文件，不读取条目和摘要正文或生成索引。超限分析在遍历前排除禁读路径，并提示无法计量的文件。\n- 写入前复验事项权限类型和工具依赖，流程预检区分静态来源和会话状态，步骤与私密确认遵守项目写保护。\n\n### suite 7.0.0\n\n- agenthelm doctor 自 7.0.0 起弃用，仍可使用。移除版本未定，JSON 中的 removal 为 null。请改用 agenthelm check 并读取 diagnostics。\n- README 标明新版台账的缓存位置，并链接到回退前的权限检查和恢复步骤。\n- 命令行和项目维护在安装、更新或切换前检查实际加载的运行时模块。遇到混装请保留记录，使用可信完整包重新预览。\n- 显式 check 汇总安装和项目能力诊断。agenthelm doctor 暂时保留并提示改用 check。新增只读 routes check，按项目、客户端和来源核对 Opinion 的 Skill 引用。\n- 在迁移和去重前核对实际加载的原生读写模块，拒绝混装生成退役计划或改写收据，保留独立盘点。\n- 核对项目收据读取和发布入口的来源，保留写后核验失败时的回滚和部分恢复报告。\n- 同一接口换代只登记一次，补充的不兼容操作须引用本轮提供代号。核验旧客户端的短摘要，完整保留前期说明和最终动作。\n- 为发布检查登记已核实的 6.17 原生同步和收据契约基准。\n- 静态检查原生接口的提供代号、调用和收据读写范围，并核对换代片段与升级动作。\n- 防止独立插件清单遮蔽套件内缺失的接口，复验旧服务对确认参数的处理。\n- 在调用和切换前检查原生接口与收据格式，保留独立查询。升级和恢复步骤见 agent-pack/references/native-interfaces.md。\n- 将发布原生收据的归属模块纳入写入范围检查，缺少兼容声明时停止写回。\n- 补充运行时回退检查、静态首页和 Claude 原生同步冲突替换的双语迁移说明。\n- 独立检查运行时切换契约及调用范围，并复验旧宿主的升级提示。\n",
+  "explain": [
+    {
+      "fragment": "118-opinion-adoption.json",
+      "scope": "opinion-manager",
+      "level": "patch"
+    },
+    {
+      "fragment": "118-opinion-adoption.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "213-opinion-peek.json",
+      "scope": "opinion-manager",
+      "level": "patch"
+    },
+    {
+      "fragment": "213-opinion-peek.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "226-doctor-deprecation-window.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "226-doctor-deprecation-window.json",
+      "scope": "suite",
+      "level": "patch"
+    },
+    {
+      "fragment": "226-wf-search-compat.json",
+      "scope": "project-orchestrator",
+      "level": "minor"
+    },
+    {
+      "fragment": "238-marketplace-pin.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "238-menu-readback.json",
+      "scope": "project-orchestrator",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-adjacent-records.json",
+      "scope": "project-orchestrator",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-asset-graph-index.json",
+      "scope": "project-orchestrator",
+      "level": "minor"
+    },
+    {
+      "fragment": "244-asset-graph-index.json",
+      "scope": "agents-init",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-cache-ownership.json",
+      "scope": "project-orchestrator",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-cache-readme.json",
+      "scope": "suite",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-cache-versions.json",
+      "scope": "project-orchestrator",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-collection-boundaries.json",
+      "scope": "project-orchestrator",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-excluded-ids.json",
+      "scope": "project-orchestrator",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-graph-identity.json",
+      "scope": "project-orchestrator",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-graph-queries.json",
+      "scope": "project-orchestrator",
+      "level": "minor"
+    },
+    {
+      "fragment": "244-home-labels.json",
+      "scope": "project-orchestrator",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-managed-views.json",
+      "scope": "project-orchestrator",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-menu-graph.json",
+      "scope": "project-orchestrator",
+      "level": "minor"
+    },
+    {
+      "fragment": "244-missing-v3-choice.json",
+      "scope": "project-orchestrator",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-mixed-runtime-dispatch.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-mixed-runtime-dispatch.json",
+      "scope": "project-orchestrator",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-mixed-runtime-dispatch.json",
+      "scope": "suite",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-offline-graph-view.json",
+      "scope": "project-orchestrator",
+      "level": "minor"
+    },
+    {
+      "fragment": "244-policy-json.json",
+      "scope": "project-orchestrator",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-policy-preview.json",
+      "scope": "project-orchestrator",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-project-dashboard.json",
+      "scope": "project-orchestrator",
+      "level": "minor"
+    },
+    {
+      "fragment": "244-project-host-compat.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-public-headers.json",
+      "scope": "project-orchestrator",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-rollback-checks.json",
+      "scope": "project-orchestrator",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-runtime-channel-parity.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-runtime-native-rollback.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-runtime-read-boundaries.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-runtime-use.json",
+      "scope": "agent-pack",
+      "level": "major"
+    },
+    {
+      "fragment": "244-search-return.json",
+      "scope": "project-orchestrator",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-search-session.json",
+      "scope": "project-orchestrator",
+      "level": "patch"
+    },
+    {
+      "fragment": "244-unsealed-v3.json",
+      "scope": "project-orchestrator",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-capability-probe.json",
+      "scope": "agent-pack",
+      "level": "minor"
+    },
+    {
+      "fragment": "245-check-routes.json",
+      "scope": "agent-pack",
+      "level": "minor"
+    },
+    {
+      "fragment": "245-check-routes.json",
+      "scope": "opinion-manager",
+      "level": "minor"
+    },
+    {
+      "fragment": "245-check-routes.json",
+      "scope": "project-orchestrator",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-check-routes.json",
+      "scope": "suite",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-independent-mcp-stores.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-launcher-store-authority.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-legacy-entry-authority.json",
+      "scope": "agent-pack",
+      "level": "major"
+    },
+    {
+      "fragment": "245-legacy-partial-review.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-legacy-project-replacement.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-legacy-selection-boundaries.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-menu-inventory.json",
+      "scope": "project-orchestrator",
+      "level": "minor"
+    },
+    {
+      "fragment": "245-mixed-native-writers.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-mixed-native-writers.json",
+      "scope": "suite",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-native-conflict-confirmation.json",
+      "scope": "agent-pack",
+      "level": "major",
+      "supplement": {
+        "contract": "agent-pack.native-sync",
+        "generation": 2
+      }
+    },
+    {
+      "fragment": "245-native-conflict-zh.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-native-in-place-upgrade.json",
+      "scope": "agent-pack",
+      "level": "minor"
+    },
+    {
+      "fragment": "245-native-nested-mcp-reinstall.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-native-ownership-evidence.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-native-plan-inputs.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-native-preview-digest.json",
+      "scope": "agent-pack",
+      "level": "minor"
+    },
+    {
+      "fragment": "245-native-receipt-readback.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-native-reinstall-confirmation.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-nested-receipt-transitions.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-nondefault-driver-routes.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-preview-confirmation-contract.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-probe-import-consistency.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-probe-project-evidence.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-probe-targets.json",
+      "scope": "agent-pack",
+      "level": "minor"
+    },
+    {
+      "fragment": "245-project-control.json",
+      "scope": "agent-pack",
+      "level": "minor"
+    },
+    {
+      "fragment": "245-project-store-claims.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-project-write-receipts.json",
+      "scope": "agent-pack",
+      "level": "minor"
+    },
+    {
+      "fragment": "245-receipt-entry-points.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-receipt-entry-points.json",
+      "scope": "suite",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-recovery-linked-stores.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-recovery-parent-directories.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-static-inventory.json",
+      "scope": "agent-pack",
+      "level": "minor"
+    },
+    {
+      "fragment": "245-unverified-targets.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-verified-recovery.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-verified-skill-source.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "245-verified-user-skill-replacement.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "248-private-temporary-directories.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "28-contract-supplements.json",
+      "scope": "suite",
+      "level": "patch"
+    },
+    {
+      "fragment": "28-interface-baseline.json",
+      "scope": "suite",
+      "level": "patch"
+    },
+    {
+      "fragment": "28-interface-gates.json",
+      "scope": "suite",
+      "level": "minor"
+    },
+    {
+      "fragment": "28-interface-layout.json",
+      "scope": "suite",
+      "level": "patch"
+    },
+    {
+      "fragment": "28-native-consumers.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "28-native-diagnostics.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "28-native-interface-checks.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "28-native-interface-checks.json",
+      "scope": "suite",
+      "level": "patch"
+    },
+    {
+      "fragment": "28-receipt-publisher.json",
+      "scope": "agent-pack",
+      "level": "patch"
+    },
+    {
+      "fragment": "28-receipt-publisher.json",
+      "scope": "suite",
+      "level": "patch"
+    },
+    {
+      "fragment": "28-runtime-migration-docs.json",
+      "scope": "suite",
+      "level": "patch"
+    },
+    {
+      "fragment": "28-runtime-use-gate.json",
+      "scope": "suite",
+      "level": "patch"
+    },
+    {
+      "fragment": "64-orchestrator-loading.json",
+      "scope": "project-orchestrator",
+      "level": "minor"
+    },
+    {
+      "fragment": "65-menu-authority.json",
+      "scope": "project-orchestrator",
+      "level": "patch"
+    }
+  ],
+  "removed": [],
+  "overrides": {},
+  "date": "2026-12-16",
+  "source_files": {
+    ".gitattributes": {
+      "sha256": "6bdb6a2e4d2638abda2816f5005d2e86c341add1563305d692f65e55a7b171db",
+      "kind": "file"
+    },
+    ".github/workflows/pages.yml": {
+      "sha256": "5af7d749068cd4ce58970efffed508a9e315587c88c44a890e360b7a8a528603",
+      "kind": "file"
+    },
+    ".github/workflows/promote.yml": {
+      "sha256": "583344ff7b3a4ac157742766f1fd82ce70e250ffb2e2960ad9c8eb071ceca9e7",
+      "kind": "file"
+    },
+    ".github/workflows/release.yml": {
+      "sha256": "7cecf00fa3f586be73dfc0b2d0ca8b5c0be01b5d34233f55a9bae18f5788ef43",
+      "kind": "file"
+    },
+    ".github/workflows/tests.yml": {
+      "sha256": "7063d386f73d91231eb8b1769307fd9492a96bf51bdc2c3c84268badde7196a9",
+      "kind": "file"
+    },
+    ".gitignore": {
+      "sha256": "53f0c100a33a56ebada040287b3d0f5dbab21c6ec6b66209fec5515c508f1144",
+      "kind": "file"
+    },
+    ".nojekyll": {
+      "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+      "kind": "file"
+    },
+    "CONTRIBUTING.md": {
+      "sha256": "05e94b560f1e2fea08662998de11f354d91203f4fdb5708b6e909801745f7ab6",
+      "kind": "file"
+    },
+    "INSTALL.md": {
+      "sha256": "48152ffb942176317b1e324166238f23cf8852464825e4ec386ae9fc878ae87f",
+      "kind": "file"
+    },
+    "LICENSE": {
+      "sha256": "430a287aadb76895d8cc8adbc378a6353d1d9fb8405edb338a6f718299fa2593",
+      "kind": "file"
+    },
+    "MIGRATION.md": {
+      "sha256": "437d5818d437d425ce732383ad723119207032d40cdfb4b83c48077361334000",
+      "kind": "file"
+    },
+    "README.md": {
+      "sha256": "559d3a693204e9cd7dca787844efd55b43579194722d4c14f6aabc2cc2a05219",
+      "kind": "file"
+    },
+    "archive/README.md": {
+      "sha256": "166e4a791fdd957b115b557426af71671cd7cf650b091232566a89d560a877d3",
+      "kind": "file"
+    },
+    "docs/ci-version-audit.md": {
+      "sha256": "4241ccf6a09e38eb4f56e10c96f078546be054de544a6a7d30928e223dd731c6",
+      "kind": "file"
+    },
+    "docs/design/case-state-authority.md": {
+      "sha256": "b38bd6d22f9bdffc7b7fca53024447309e60cb7cd3234841eff8b7aa0f4707ad",
+      "kind": "file"
+    },
+    "docs/design/client-drivers.md": {
+      "sha256": "795b024343f6c5c87ef49ffe69316fe9c08583073b6d502a92a90ad7de2258d7",
+      "kind": "file"
+    },
+    "docs/design/client-protocols.md": {
+      "sha256": "811521f4ef9f6e1dbc5d1924318b6bbf10e11ebe3fc3495fa1147f833b4f8810",
+      "kind": "file"
+    },
+    "docs/design/feature-completeness-audit.md": {
+      "sha256": "360ee23dd6a48ae6aab4eaa38980d2c17bb52c6b1d2f9cbae0fcaf8bd386751f",
+      "kind": "file"
+    },
+    "docs/design/interface-versioning.md": {
+      "sha256": "90028cfee46f67da050a57dd2c1afe669d36b8cf81ed5d1072ba1c57f03fd63b",
+      "kind": "file"
+    },
+    "docs/design/inventory-recommendations.md": {
+      "sha256": "a9935999c9bb8bc3454aab6be31b67edb4909f236fe3f04581b82c55eb7190eb",
+      "kind": "file"
+    },
+    "docs/design/mcp-skill-multi-project.md": {
+      "sha256": "fb4cd547f26f4ad8ff39415de028e0fb972f23166c57906f0ed26e531c8d25cc",
+      "kind": "file"
+    },
+    "docs/design/opinion-lightweight.md": {
+      "sha256": "f97278a003f963ee6ff84cc413ffa3eb7b7abcc124dd0260fc4a7063eb6f2294",
+      "kind": "file"
+    },
+    "docs/design/opinion-progressive-loading.md": {
+      "sha256": "5a359d6f43546c5ab86759b77041b6b46adb5ecc6216f242872c5e22e0c7d8b5",
+      "kind": "file"
+    },
+    "docs/design/opinion-skill-import.md": {
+      "sha256": "87b63547b0e34320422e63946f31205825b5fc651da33a6b1dd632dd27c090ec",
+      "kind": "file"
+    },
+    "docs/design/opinion-skill-routing.md": {
+      "sha256": "07e8d164f54d9be3d401d7de453e4f79d5ccabcc54a975537ca308673380bfe2",
+      "kind": "file"
+    },
+    "docs/design/product-simplification-audit-appendix.md": {
+      "sha256": "ffda768d0a4decad1c5d4c6a703db2a46876fbaff9632ebd37eb542a70e43766",
+      "kind": "file"
+    },
+    "docs/design/product-simplification-audit.md": {
+      "sha256": "f58d43ef02c1ead46b114e523984807b5f6132dc0dcd72899a81fb030b7045d4",
+      "kind": "file"
+    },
+    "docs/design/progressive-loading.md": {
+      "sha256": "e4482a4f93439d241a6479b1fe5ea233c63f7fe0a89782c68e8041e9374dcf29",
+      "kind": "file"
+    },
+    "docs/design/r2-convergence.md": {
+      "sha256": "e3a59f5115b602a8ebf04397df701787495934ca94e716448bc02117166421ac",
+      "kind": "file"
+    },
+    "docs/design/release-6.18.0.md": {
+      "sha256": "811c721816a91cbcd890f15a32e7ec8e7c9c4312aee024ce7a5377abd6da9f77",
+      "kind": "file"
+    },
+    "docs/design/release-hardening.md": {
+      "sha256": "228e37429d0329b3e1b99fcc59bfcbe8d021afec8e0ccab0c34f7884280d4ac8",
+      "kind": "file"
+    },
+    "docs/design/skills-mcp-menu.md": {
+      "sha256": "1821ed8ae22c7f618a7c721e3ff8e6b3abb303975ba24763e3da1d118bf770f5",
+      "kind": "file"
+    },
+    "docs/design/write-command-inventory.md": {
+      "sha256": "74d1f6edca21b550567b040244fe6b184c0feea2b294922db929f1b65062c186",
+      "kind": "file"
+    },
+    "docs/i18n-policy.en.md": {
+      "sha256": "a7073c6ed58407446d50b6e5e7c7bc3cbf990eabc3002e79397f43959e62ecad",
+      "kind": "file"
+    },
+    "docs/i18n-policy.md": {
+      "sha256": "172a30c13fae973d683038f81f95948c9feb48c4425fd323bfa757a04af94f31",
+      "kind": "file"
+    },
+    "docs/release-acceptance.md": {
+      "sha256": "72bf0d3a0022622521d2bed37d8fffaa7fa91def10c118fb583775d7abe9d205",
+      "kind": "file"
+    },
+    "docs/write-commands.md": {
+      "sha256": "60f1165e7bc5afdc3f363ffe00df6772d6ce719ee1d87b2dcf422bc17677e854",
+      "kind": "file"
+    },
+    "index.html": {
+      "sha256": "a757638345c525565f691b3c85daf9adfdf3d424dcec610adf805b4631c8487c",
+      "kind": "file"
+    },
+    "index.json": {
+      "sha256": "3b8d56607504a5ab0fe60186467f6d35eebfaf315032b59954e7fc8a4f5857ea",
+      "kind": "file"
+    },
+    "llms.txt": {
+      "sha256": "4c26140f5cb1a3d9481a39217321f4d511f2627386cb1bbb9c8673408dd05b5a",
+      "kind": "file"
+    },
+    "packages/cli/.gitignore": {
+      "sha256": "6aeb32af681a9f4cd292a1fb8393c7d7b815736c1118ba5c3865e92c7e7616d7",
+      "kind": "file"
+    },
+    "packages/cli/README.md": {
+      "sha256": "377b6484c51a896d0eef975501c8af8006bff025e218debfe4dbbc5747484a51",
+      "kind": "file"
+    },
+    "packages/cli/README.zh-CN.md": {
+      "sha256": "07e722e220fd9f6a3369e86914f83f08fe1880d7c0a368fd4e8d9edb1047a11e",
+      "kind": "file"
+    },
+    "packages/cli/bin/agenthelm.js": {
+      "sha256": "2a5b874d97c4ce4b4f52ea48d0bd6d9f19671420322b145498d546fe0f67e54f",
+      "kind": "executable"
+    },
+    "packages/cli/package.json": {
+      "sha256": "67071e30a726ba5497df616c90317050c763524f24d706323185a7552d742406",
+      "kind": "file"
+    },
+    "packages/cli/scripts/sync-runtime.mjs": {
+      "sha256": "b682f28676b226cacb3cf018f8df1e386d2c19ed8b14edc6ea379280e244c319",
+      "kind": "file"
+    },
+    "plugins/agent-pack/.codex-plugin/plugin.json": {
+      "sha256": "85f6793795f2b94546fd449e5c43e1b645eda7818593f6350dad40e725cbc041",
+      "kind": "file"
+    },
+    "plugins/agent-pack/.mcp.json": {
+      "sha256": "ea7e3368798d7387bba1989b732c47a39d5fad07cd951ad3b0be0ba05a370d46",
+      "kind": "file"
+    },
+    "plugins/agent-pack/hooks.json": {
+      "sha256": "b72bffc55e3a584504bb3ff6de81a203f11bd06c27e61e03de0ce2a3b33b3c3e",
+      "kind": "file"
+    },
+    "plugins/agent-pack/hooks/hooks.json": {
+      "sha256": "866f39c2f7447c9dd9b32f654962207bfc87c3ca907f21e5abfa0b292a939cdf",
+      "kind": "file"
+    },
+    "plugins/agent-pack/mcp.json": {
+      "sha256": "b9d6fdc0edaeca21c5b6ecacde6973f23da33da2508f27694a209b0ad475e7e0",
+      "kind": "file"
+    },
+    "plugins/agent-pack/mcp_config.json": {
+      "sha256": "efcd14d1400933e56203d951f0b9cfb31dab744098be329339bc8d8a79cdb5db",
+      "kind": "file"
+    },
+    "plugins/agent-pack/plugin.json": {
+      "sha256": "660da81a61a929be20fdc3af37f1ef264bee624ef24d4ebe6807175da9ab1623",
+      "kind": "file"
+    },
+    "plugins/agent-pack/references/capability-config.md": {
+      "sha256": "742003f82f2dc591d19aa4183d92f728d7bc90bd04f743db52f91303b570a294",
+      "kind": "file"
+    },
+    "plugins/agent-pack/references/check-opinion-migrate.en.md": {
+      "sha256": "a278058cbb6b9c5231d04c9e41b578c8b5002a841ab0040330b46f830d0cc5df",
+      "kind": "file"
+    },
+    "plugins/agent-pack/references/check-opinion-migrate.md": {
+      "sha256": "5d54267b5a0793463cb027816492bbec88a8bb066a4300362b7ea9cfc42ddd05",
+      "kind": "file"
+    },
+    "plugins/agent-pack/references/check-routes.en.md": {
+      "sha256": "fa4015c42734d69d14a0a3e6dfc2a762af35cf3841fa71f30c0d0f614e95ed32",
+      "kind": "file"
+    },
+    "plugins/agent-pack/references/check-routes.md": {
+      "sha256": "1f6a6d47fb40070297b896e75042bf804ebc84ee463684841625f56efa3d9c3e",
+      "kind": "file"
+    },
+    "plugins/agent-pack/references/control.en.md": {
+      "sha256": "8d53a7b23695fbeb4d4b46b891fee89a6cc86921d05cd1d6325113f9b7e0759b",
+      "kind": "file"
+    },
+    "plugins/agent-pack/references/control.md": {
+      "sha256": "5dac7198130dae27986c9b4ec7bd54239dbb21e3ec2f258c7aef5feb74d43d7b",
+      "kind": "file"
+    },
+    "plugins/agent-pack/references/dedupe-contract.en.md": {
+      "sha256": "88278fae9f44f41a46f072831aacd017761730c1ca87f3885537b84c1ec19bc1",
+      "kind": "file"
+    },
+    "plugins/agent-pack/references/dedupe-contract.md": {
+      "sha256": "e45c397a4a160d24871ba82b6282022146561f9da254f0b908b2c7c99ff56ca0",
+      "kind": "file"
+    },
+    "plugins/agent-pack/references/inventory-contract.en.md": {
+      "sha256": "57cb16ad1ae7ee598dff01a559d923069314b07dba6f4f7667bad0b692b01270",
+      "kind": "file"
+    },
+    "plugins/agent-pack/references/inventory-contract.md": {
+      "sha256": "f982754feff81b9028d684c72ca13df7cd43bde903c5b412ad1149714b1de670",
+      "kind": "file"
+    },
+    "plugins/agent-pack/references/local-only.md": {
+      "sha256": "8672e4f1809de5b16c8586e3ea0b0ba1ce740b4315f3b1192797da818d55bdfe",
+      "kind": "file"
+    },
+    "plugins/agent-pack/references/marketplace-pin.en.md": {
+      "sha256": "adb041d3ac2cef6c2ba8b039ef1e696c08887386208395582c680d7f48e5d9fc",
+      "kind": "file"
+    },
+    "plugins/agent-pack/references/marketplace-pin.md": {
+      "sha256": "b3324070160e728dc7d478b4e058eeb13c1b099d9a7d1d26e8c7cdb9055846b4",
+      "kind": "file"
+    },
+    "plugins/agent-pack/references/native-interfaces.en.md": {
+      "sha256": "bfc394113be353f6c9444c394f8745dab448943f861621df7246b9f042ccee2f",
+      "kind": "file"
+    },
+    "plugins/agent-pack/references/native-interfaces.md": {
+      "sha256": "aee533dbbbaf9987888fdceb23c35d4d5cd86ea9d9e1f28335991d520a475134",
+      "kind": "file"
+    },
+    "plugins/agent-pack/references/nudge.en.md": {
+      "sha256": "da72242f341002f123948753a46b9a2096738300f66e60ec8efa8283870f6f61",
+      "kind": "file"
+    },
+    "plugins/agent-pack/references/nudge.md": {
+      "sha256": "9c126defcba3bc300c71fe4102168b1b7647d4d299fab96bf7f5b91d28775b32",
+      "kind": "file"
+    },
+    "plugins/agent-pack/references/project-compatibility.en.md": {
+      "sha256": "2ec1f3c6925fb067e04332893188413f4f33f1e99131d5c5a5ac73ede94c32e7",
+      "kind": "file"
+    },
+    "plugins/agent-pack/references/project-compatibility.md": {
+      "sha256": "15f51b78bc5ba5339114f591214279068bb3e2b64091877db812c146e2e5ada2",
+      "kind": "file"
+    },
+    "plugins/agent-pack/references/relocate-contract.en.md": {
+      "sha256": "21a299abac313ba89c309b72f2121bb316405400d10555427ed0971cde69dad0",
+      "kind": "file"
+    },
+    "plugins/agent-pack/references/relocate-contract.md": {
+      "sha256": "6fa052a6dd56eff1d87dc8e4500d81f7f13f39eb39b5bb20de379a069c27a241",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_capability_probe.py": {
+      "sha256": "b079b6abefdc3d3ad2ef4ccb10ae51c804f9cf3dcf744e444f04b9fefa96f0e4",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_capability_state.py": {
+      "sha256": "8380c65d9543bab722756b56552bd2a43afe190ae95c84fa4448c70bbbfe01f9",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_cli_install.py": {
+      "sha256": "361ee404df273a1001da421f6fd2a63e10c21922f8d78fc4a2ea6a50615f6f66",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_clients.py": {
+      "sha256": "64a92b54b83693f2c87f2a2d7383af8a9c0adb01d66afe2c823ce9278d61e2e5",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_config.py": {
+      "sha256": "740c742fb2720ce700fcf268227e936dc9d7b6e4d0397bc71ce94fe600493f4c",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_control.py": {
+      "sha256": "ad7880a76466e19ce4d6e3e76b4d1b4d386340f1b75945166955ecd2b15839e0",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_dedupe.py": {
+      "sha256": "28bdabece61418ef232ef03e060c412d0d719114945094c5d8da836ada155387",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_desktop.py": {
+      "sha256": "d5771e4600c7b68491c541a9346cde4ed19b7576747bd769794e1f2cc1c000ed",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_ext_common.py": {
+      "sha256": "3e84d0b88942093ef064a7ad6bc9cb7e9b58db18bd11ee24122b0121725019bc",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_guard.py": {
+      "sha256": "97f065586b73e7d4ff8e423fd3ea707f8a8c2c648e83f28a3e99a8416200d420",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_interfaces.py": {
+      "sha256": "8bb37a2257f05ddb34c5e193090160e8c3fe610873b0ba4c79ba335ba2ccbcdb",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_inventory.py": {
+      "sha256": "216abfb09898d770665b681bd39affd1faebd89f610cb098201ce1ee58468f5b",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_mcp_discovery.py": {
+      "sha256": "5ee688abe65b430c99c06f9852ba75001b16df739e8e24aedc6a678bd8239e7d",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_mcp_http.py": {
+      "sha256": "8357d9fd720d0276bc6c17bbb65ede73953f23a4ec70f12708c86c7d3505e481",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_mcp_json.py": {
+      "sha256": "81a81c088057557ac7c61bbb166323bd9e662274bfde9f86c754526467122c16",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_mcp_move.py": {
+      "sha256": "455b51d2776db4cb51ae2c36661d27c126208b3f63ecf93aae66cd1068cab182",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_mcp_target.py": {
+      "sha256": "38fe7889e1872673d4b0801076dcb5ab8ccfac3b98323ca36d9c0f26a58aa4b9",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_mcp_toml.py": {
+      "sha256": "296ef63fa8fcca74de4f20d5d76df427f5dee78d5dab186da9797ab9ec4ea475",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_native_ownership.py": {
+      "sha256": "7d6874c3ec4dbc0465715ff723fddabac5a24c8f3eec630d7f764d8f1cd92141",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_native_package.py": {
+      "sha256": "9779265791b88dc87f9312e018b601adf7554431382ac11d9f1a0320c8f8398a",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_native_upgrade.py": {
+      "sha256": "8b25fbf5c116d6512bea8a1b79e747f87e29fa22a9670e0c067dbe33e5add451",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_nudge.py": {
+      "sha256": "0874060a2c7d54c9e47a93156f14fd34be78b3f4565d356879fb30f8324b70de",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_probe.py": {
+      "sha256": "b271d57ff06d8e9c24acb71172ee681e60688921f76b086bea1716ce44631b21",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_probe_target.py": {
+      "sha256": "613d0a4c3542fc6976b596ae4753e24b0c1a6c57b23c2af1a34b4017a8f32f68",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_reach.py": {
+      "sha256": "41ffb0bac60d8b01d9e90545559b7f0bbd559ec36217b2a9e3909ee66fb12aa7",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_relocate.py": {
+      "sha256": "168b9a586603f28b9bd6d7d67974edb24a393eebc7a3a71666b1978f4ab3900e",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_static_inventory.py": {
+      "sha256": "8dbf143771fadbe4af09a6e9efd2eb3eb03a75253361036525b0fbc3ddcbdb9a",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_store_read.py": {
+      "sha256": "af083ae670e27aaf9a4b841c220ee173012202a1d25acd41a9784e9ff7b5636b",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agent_pack_sync_scope.py": {
+      "sha256": "5307e02ae5933c47334f1c676fe3d192d842b70490995020ee89a74bf0adfce4",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agenthelm.py": {
+      "sha256": "8d0dabacf85881fbd166801a86ff0eb412e3873f6b8c77820582f14511ebf6b3",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agenthelm_diagnostics.py": {
+      "sha256": "43bfbacada2c84d684ebdc82e2b66cd00af5da57f7e0e1344eb4f83c457ad8d6",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agenthelm_marketplace.py": {
+      "sha256": "13426778414a9741e1c4739dee52c280077bc15e844a39c8dea5575bef2646ff",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agenthelm_project.py": {
+      "sha256": "669b7c634959623b4532a9134e352e433d9a60591f212e1d0da1e2d02e53fdd3",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agenthelm_routes.py": {
+      "sha256": "07ecddd6a041137d79897dc4e47f6db55f5a1e53cb1c52cfa364bdd8ad16bf75",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/agenthelm_runtime.py": {
+      "sha256": "94ff0f43d5302d2553fbcd44614f0ac58584d931decff24b823a0abfd73fbb9b",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/drivers/agy.json": {
+      "sha256": "5233aff9b20ecc6c6c68e8dc1f08095fde0f6ee8ec52c8d3b7899e3cb89a9212",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/drivers/claude-desktop.json": {
+      "sha256": "d1c38a2e283d8c329b8b74bd3dc1d558012e525f654d8707d2aa743a79396b60",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/drivers/claude.json": {
+      "sha256": "4af92b14a672fb9bcd0366b0531741d0c4f63bcade60519dfbfdd020c327d8b7",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/drivers/codex.json": {
+      "sha256": "3bd4828212a0db3a939b4d2f7ee7cbbece474b47808cb520ee993aa378ad80fc",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/drivers/cursor.json": {
+      "sha256": "eae8da88bf49aa6a32c1e47d99b76844779b1b33dcb2a6cba56e9d6054c763c6",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/drivers/gemini.json": {
+      "sha256": "79654dc7ad2bbcff625bf924626f01aa000e5d3ce3ae8f3fde14ef3e19c479cd",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/i18n_agent_pack.py": {
+      "sha256": "cce79371de9ebff066eb34ac62b4bd2466df4c940ffebcc92ebfe01b597b73d5",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/local_only.py": {
+      "sha256": "4e2d4f8443118c86d887c37b8b8dac66484712e59fd534306d88ff35674ee4b5",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/locale/en.json": {
+      "sha256": "fb32e10b8be0a344cc71a85daa1fe3ee55f952bc4ff120563952e04a5619e2dc",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/mcp_env_launcher.py": {
+      "sha256": "b6ac600c1b2a513a0fc6fc95fee2705542bfdfb639d5b174386e748c1f2ce82a",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/mcp_server.py": {
+      "sha256": "7711461edb201e68065acb72dc62fe7d8c6c94a8dfcb04d887318569f0b7b0cb",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/nudge_text.py": {
+      "sha256": "dca0a35e48cce918bc405f6bdc17ef4fa0332aacf256af9154cad11e5ce40e8d",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/tool-description-screen.json": {
+      "sha256": "c76b4d01ad1f839d7026ba62af65ccfca7d4ba1fe3259a841234e3346ea43a26",
+      "kind": "file"
+    },
+    "plugins/agent-pack/runtime/user_settings.py": {
+      "sha256": "e26d1bc467485d8ab9c2e12d22c0670db9a1a34ebf437ee8e941ce7156bb712a",
+      "kind": "file"
+    },
+    "plugins/agent-pack/skills/agent-pack/SKILL.md": {
+      "sha256": "4d457c58ced0748d80e1bbba33a1872881d67757252d8c4c5ad89802d0dedd84",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/fixtures/builtin_drivers_v6_14_0.json": {
+      "sha256": "39a93e2599a6ef4efcd38de42d1095ccceb86d7a67f7283f554c061c7e79c621",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/fixtures/clients/agy/bin/agy": {
+      "sha256": "da5e7b63125af8fb96a17f002b2b19bf37be7a1ad6ff083454241e2f7dc2eab0",
+      "kind": "executable"
+    },
+    "plugins/agent-pack/tests/fixtures/clients/agy/home/.gemini/config/mcp_config.json": {
+      "sha256": "5c7dfc9f74aaa58d16e593bca6807042742074a61ac4ca6c83752eef2249a544",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/fixtures/clients/agy/plugin/hooks.json": {
+      "sha256": "7d96a9dc6e97dce616a8af23c1eb9675ff91d9c81d95484b45ec3a4112ccfd88",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/fixtures/clients/agy/plugin/mcp_config.json": {
+      "sha256": "e9e2c24ffb838b9ee2d40cc993c5f4c3d7c40cf28bf6f15ba9be993db0aba1dd",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/fixtures/clients/agy/plugin/plugin.json": {
+      "sha256": "04bb6b928276e798b4317c92b4f124994928a367da65b772aeac8936e03c7b1a",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/fixtures/clients/agy/plugin/skills/sample-skill/SKILL.md": {
+      "sha256": "bd48ffa0efbed045a8da2c4cbc01aa97480104dd9b3f855766a00964b46f3ad0",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/fixtures/clients/gemini/README.md": {
+      "sha256": "b10c4f3224ddb9fd06f11e6276244a01a1cf1e5f7581de166a0d34173facb810",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/fixtures/clients/gemini/bin/gemini": {
+      "sha256": "deda70bd938c5de44726964e964cbea0cc2c8431d1fd9d92f27a30d46f248229",
+      "kind": "executable"
+    },
+    "plugins/agent-pack/tests/fixtures/clients/gemini/home/.gemini/extensions/agent-pack/gemini-extension.json": {
+      "sha256": "2f4d81955b8563eb66a7c618bcd5fce1ba44fb0e8545769d99ca947eef14a0c0",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/fixtures/clients/gemini/home/.gemini/extensions/extension-enablement.json": {
+      "sha256": "75799578c97fc246f21bb2b6a9042aed930ebebf3f2cd025c1650af3aa333d63",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/fixtures/clients/gemini/home/.gemini/skills/linked-demo/SKILL.md": {
+      "sha256": "524e229000f7ca071d17aedfafcfa86edf139ed4e8557276f2e73fe0718e31db",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/fixtures/clients/gemini/package/plugins/agent-pack/gemini-extension.json": {
+      "sha256": "3e6dc663ef21659d6adefc042c6c00e69299024da764bd60812b7c454c4fc851",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/fixtures/clients/gemini/package/plugins/agent-pack/plugin.json": {
+      "sha256": "425509aaa8b89d4ba691be4376357683326142613036b9eb6c665a045886aac7",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/fixtures/clients/gemini/package/plugins/agent-pack/skills/demo/SKILL.md": {
+      "sha256": "3ea8908725b2e2d32cbbdb4b62dbc9fb2eb008cadd6f5482c9588b122ccddf98",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/fixtures/clients/gemini/package/plugins/agents-init/gemini-extension.json": {
+      "sha256": "23a17fc0bbed14e13566c1eb258097a5b01e0ca96a745a314ec7683c0997a1b5",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/fixtures/clients/gemini/package/plugins/agents-init/plugin.json": {
+      "sha256": "7a97c3d706fb0923c2fd552aee62351b15d92a118ad3a49a9256ad8ee81fbdd4",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/fixtures/clients/gemini/package/plugins/agents-init/skills/demo/SKILL.md": {
+      "sha256": "3ea8908725b2e2d32cbbdb4b62dbc9fb2eb008cadd6f5482c9588b122ccddf98",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_00_hermetic_env.py": {
+      "sha256": "42dd8c73551a5e213cb5ceba0b99ec44dfd1b049612359fe8af5b61c1a20e0a9",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agent_pack_config.py": {
+      "sha256": "32871ccd59c60b5a26fa8e9848fd81b038a5e2fc82fb5d8093ba46aeea01c0ab",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agent_pack_nudge.py": {
+      "sha256": "998f9df091a002cb70c10b12f23037b117c29a1dde9f7c9b5e7a4b2caf635a90",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agenthelm.py": {
+      "sha256": "76f431be53d0f0f0e27122d94cc8dce722122d49595a21f2261ec337e30634eb",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agenthelm_check_opinion_migrate.py": {
+      "sha256": "90e0e6782f7de22318390c335c9f30661c546f8ebc9788c9dec9b4a26561742e",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agenthelm_check_output.py": {
+      "sha256": "355cd7e3de621d2a13ee46a72799eaaddeed7da19208155b4f3bbbfec2424c16",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agenthelm_content_companion.py": {
+      "sha256": "a33eaf61a9b56c7a2681051636c9bd28024df9546726c572a65f34adab1961d2",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agenthelm_content_lock_errors.py": {
+      "sha256": "c8c6cde5b14c25e7934b6293a4730a65cf1bb5709da5f7811cdf5191374507ca",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agenthelm_content_merge.py": {
+      "sha256": "3f05cd318a3d366199cb329b5a685e6c5029c7edc3984bb4c531eed60418f334",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agenthelm_cursor_release.py": {
+      "sha256": "8d25a03c4a3725d1a4c6569eee8de861d52836812f5970ade599de194869ae07",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agenthelm_install_state.py": {
+      "sha256": "05911e7f052f2844c5e55960e945106a0d0e80c2c973ed93d58518328b660e8e",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agenthelm_language_drift.py": {
+      "sha256": "5c746cc3a3725d0b6223216138a8b6aabb1aae23f55e7399c084463665fc53c0",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agenthelm_migration_window.py": {
+      "sha256": "53e3800c50a5fb66fed6321b27407cb036ae5781265909aceee2fe5128d10b99",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agenthelm_region_restore.py": {
+      "sha256": "bc0b94f43e546c91d15eb8633f821983d41802468c7fb28ffd04679ceb2c03ee",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agenthelm_reporting.py": {
+      "sha256": "14b30c5a3256c64b54554a42dcc67b31863db04b1a6c263f3d591567c2a4c944",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agenthelm_runtime.py": {
+      "sha256": "92fb92cdcb1aa49a4a150e79f15ddc23c43763b9c6c0b53dbf043116aa2d132a",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agenthelm_scaffold.py": {
+      "sha256": "19e04bb6b12b103cc46572ee7240aff6763a4d677a60d1ccec8321de579b18ec",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agenthelm_update_path.py": {
+      "sha256": "cbffc0f20d5c0c13e4af69c1af675c82e7e973a09d1f342909260556c4d2753b",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agenthelm_update_wording.py": {
+      "sha256": "66e7b8816d45daff8f0160b7b55cb7e8c2b68effe57bea70a23b37fd69f4e54b",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agenthelm_version.py": {
+      "sha256": "c778a3a9e48b622a24f17ec752b90ab2e0d1254c5e91a21c8b74ed21d39ce06e",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agy_client.py": {
+      "sha256": "5c072c69101064b6c1664d9902bd5a25bdd31ad14c20c1bd14671a60db8f5a85",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agy_hook_payload.py": {
+      "sha256": "49e692c24b816d8f9f9a1200c77cf01d629674f303285407bc752db5f296dce6",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agy_list_cache.py": {
+      "sha256": "107c7e3c4b2a3debed856b44d25a7ecb0d7b9c4535ae379f7b0ff16f76266b2e",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agy_static_files.py": {
+      "sha256": "9735ef5b29dbc6301ee2d8d2783908c2d824a8e7b29a3ccd7e12f4eae55e3733",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_agy_unknown_state.py": {
+      "sha256": "74953299be3a607c78dfaf611d16a2bd0b74182e18f992cc99b088dec3ff2f06",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_candidate_latest_hint.py": {
+      "sha256": "99a8c528752166a2c0a7b77fee922ada753f2948f4be73dc10b9ed2513fee3b3",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_capability_probe.py": {
+      "sha256": "187edfb92c7d487ab94e6b8550194cb16eee0c368f12e0f5e5d32533ef2da025",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_check_diagnostics.py": {
+      "sha256": "cc02464dea6d0cbc5e0aa9e2a2f34deb6dcf6bda34b91b67c8e5efaa4e30a188",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_check_duplicate_hint.py": {
+      "sha256": "0e6a28fb6695490c6e06b463cf048bb42df43d49553465ca6cc8f06829145839",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_client_declaration_guards.py": {
+      "sha256": "c3e032096bbda4a556cc1a7ac911e9647c8e07fe3f6cab4cc5571ec60769d45c",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_client_declarations_selfcheck.py": {
+      "sha256": "18966b8fc6dd3d5daf7b82a7aef02fbe937dee4e72fb816ad3078be31212c179",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_client_drivers.py": {
+      "sha256": "8f3a6beae8c486eb1661199577d569d6b55b8d748d311e6d2ca6bb8bdd5459ed",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_client_protocol_guard.py": {
+      "sha256": "fe4e50e5019384607650f88e2f867abf396e7d6b3288a87ef422a7b86d5cd760",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_content_entry_hints.py": {
+      "sha256": "c710c1c54334531712af97f3cfd49afac1d95526aed6259f763364b5e74496f8",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_control.py": {
+      "sha256": "f18bfec70c32c1b5194ac10a7e67c704918df7431bf539a2c6cb0d028444a1ad",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_control_transactions.py": {
+      "sha256": "b42b0443877cce30ab630b5942f04559bbd05c0bf39ac9d83b8d11f4f256535f",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_dedupe.py": {
+      "sha256": "3154b03dfe5080d8635a6287b24c3b2e738d56ccc1af51dd1de768f5500ddaf7",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_dedupe_mcp.py": {
+      "sha256": "f5bf13f89f3fa7c1c5533fc641cf4bb82ad41980b2f934f4c92a01b8ccbf1040",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_distribution_declarations.py": {
+      "sha256": "a9bcd9a05767fb3359a6945e51f3b0ddec63a2ecb8514a708668f1ad0b3de15d",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_distribution_regression.py": {
+      "sha256": "f120a34a7c4de6504913ee87f3e8dda49d441e9822670657c90b7c3ec8083d62",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_doctor_mcp_command.py": {
+      "sha256": "8980098417b5015b0c8d137f703703c71e5894336ef153580a5945c99028845a",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_driver_routes.py": {
+      "sha256": "b94d39f9acd650f6753cffcf96c6011a4a0ed8f6338053d45bb91a1844b8bc61",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_gemini_client.py": {
+      "sha256": "68b23c8b8e2788448c9b6cc1d5c7a30594ff5ce7225cea58de70f9489f7db95d",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_hook_capability_clients.py": {
+      "sha256": "6cd7ac94e247d73219f7906eaadb6ce7287da03026b88f4abe74f5a23ee925d2",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_hook_declarations.py": {
+      "sha256": "e413b180d7f26ac9f4d2d9fa6da2beed9a0732f73f69eb2c973c41eaf2e2038a",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_install_residuals.py": {
+      "sha256": "c4cc457b9601a0885d02a0dcd3622f8cf36e519b61eb1e285a330084e501555d",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_interface_consumers.py": {
+      "sha256": "a6c19bf20cef1004012ac3e391c7d29cd2106447a1f8ca6e51961f7a238a7cbc",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_inventory_desktop.py": {
+      "sha256": "faa0b03052dd802c3699e7ba034880901d2388e7e7b5da591a87b5a6109f4e06",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_inventory_observe.py": {
+      "sha256": "e3f0e3b74de5c05dec183928161e7e2fe34c70fee5eec5ba7174194997171116",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_isolated_entry.py": {
+      "sha256": "c4b75907d5e51c66b257d229d7209382442f93f5bab3e7b4235185f02ed7b7c8",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_launcher_plugin_root.py": {
+      "sha256": "fc72812cd3de695362346919e1da84ca0b3eab99b39f0282c08d7c6e224782b3",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_local_only.py": {
+      "sha256": "7612c56891324e2965d1078e3ebe2baa01963a6524ed95d2b3d12c9920b4fa23",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_marketplace_pin.py": {
+      "sha256": "a84ee9eb25414dcfc21289cb9e7a0e03b30e0359e50fcfacd81685fef5b8d6ba",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_mcp_placeholders.py": {
+      "sha256": "d1b45a6359260eff244fc69eb8f5d124d59da35c2eeee3ed44bdb78d4464f574",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_mcp_target.py": {
+      "sha256": "1661984d94fac534e5316a94e07fe5d6ec594b284ca7859ef08cd17337f4f7eb",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_native_claims.py": {
+      "sha256": "b497946e0ddb6e278a6e0888f30d18314c6a8e3506b7b66d19a7f3e1bf508657",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_native_inputs.py": {
+      "sha256": "f78f6b846dc4051f4ed55be405c7482c3a896afbdbb6db2aad4ec426d1f940f4",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_native_lifecycle.py": {
+      "sha256": "dd51b4c7aa28db70e86e74c569aa94827acf9e1e130128eec803a87f2791243e",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_native_ownership.py": {
+      "sha256": "071ff97a2613071ceefa9b7a49f0746d2746663aa4803511f758cb60bda54f9d",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_native_package.py": {
+      "sha256": "6ca5ac62a9e2dfbc35b5b2feccd2a1d6908009bef7bcbb54df5715a4153541f2",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_native_recovery.py": {
+      "sha256": "100b7b43be3c174b912a9ffe082cedb1eedd7f25c9fc5ac22cd9d094ae652663",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_native_reinstall.py": {
+      "sha256": "03949d3ce4ae0e4079fb31cc51d841f548fb2b24b14f18be7b3b54c437a86f00",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_native_review.py": {
+      "sha256": "bef899ffddf7858f255d87204758a8876aafe8e792b2f1edca13a3f4cdf5472b",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_native_targets.py": {
+      "sha256": "82d009b3b18ab9bb3d6b132d6a439a716fe0cf0b29b823b01a1143149f21d5d8",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_native_upgrade.py": {
+      "sha256": "b32204cb14ecdcc3baefff62bbc47bc48d88aa81b651b58bdace045a59615406",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_nudge_confirm.py": {
+      "sha256": "c21bfadb2b6ff810f4f43637dc9aac3d9293cd94131a946317e8acdca4c6fd9e",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_nudge_shell_quoting.py": {
+      "sha256": "da1aca44e3cdce6dc544416b3a215cb8a34598aca6cacf18ee0f82a5b757c4f5",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_nudge_stable_hook.py": {
+      "sha256": "3de1dac8252dbf976664fc92c5ac77b6b1ee435b8108f15755cb876cdcca34fe",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_project_host_compat.py": {
+      "sha256": "1e38e3b1e56547df7fe4093b309203e9131a84b56d773b50d4b657ba8438f180",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_project_skills.py": {
+      "sha256": "266c0dcf1fee01c0225c8e95f4e77db5ec88461c310248dbf94c285e07ab9952",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_project_store_write.py": {
+      "sha256": "4840303d7ebe1e2d2dd4679a06347af33f24faf47bc3bc7e392c43cdf1fa910e",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_rc_acceptance_polish.py": {
+      "sha256": "7c1d7ccd9e70a801f512accc1082d454e083121e3fb560b5b2da4596f562a987",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_reach.py": {
+      "sha256": "9724c0a976037f9462928f3336733f96917353599622d1ec96b7e1b228ee3379",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_reach_plans.py": {
+      "sha256": "1237b6a6d1a6d61f484b5c9e6a936f56b244ef3ebc1c1661588ca8ae47b9bf61",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_registry_read_side.py": {
+      "sha256": "de6b0030db2b62de062b9006f213b76229259fbd2d811ed443f2ab20c7d73886",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_relocate.py": {
+      "sha256": "06882a24a1a39667b42c34e527c01cba2f3dbd0cb8a984cc4f8dcf1de0041173",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_relocate_mcp.py": {
+      "sha256": "59fcbd0fbc7ad46c7752f646ca0af7a5c77a3941209a159ee4cc7966e5c39405",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_remote_mcp.py": {
+      "sha256": "89910dc46d5f6ff30fc8d0fee6cc7bc75537a00e143ec5de39f394b308061068",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_resolve_plugin.py": {
+      "sha256": "8ec45dedc1c0428e8406a448f2c8dca933c884d8b5c0f299ed23bf51ec8f3b09",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_retire_residuals.py": {
+      "sha256": "0af321a9e695ae8e99383b667ca279ba32d354ecb1b9401438ee6f12fd75f5ae",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_routes_check.py": {
+      "sha256": "6f30e4e05f5b5167c3e472d6933a07268e54fabde7a3896e957730067ff87fa9",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_runtime_native_guard.py": {
+      "sha256": "334d396395a7d2b2dabe36497c1b7f8fd922d9941e5b35c79f3f66fad7fc91fe",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_scope_declaration.py": {
+      "sha256": "07a9c40eab47afefe259059d4a19a3dba235fcd8cd177f2a5a5de93175b07e0c",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_scratch_paths.py": {
+      "sha256": "fea0184b8ff2c221b885550975afd8f52465e9d6f71f2bf1970f653974502e76",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_static_inventory.py": {
+      "sha256": "27d96da565853712ead10c3df03842b91c75f8141bfe6947514a4872485c7d25",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_streamable_probe.py": {
+      "sha256": "6921f9d2e169ba6c175f2bacce970cdfd025ba217f3a3f5b6f51606a7d75f10b",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_sync_only.py": {
+      "sha256": "fa999d800b881154acf94285953d5630a6628883ad0b6149292548eaf647ae7b",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_sync_preview_parity.py": {
+      "sha256": "7d353fca28be8509a220c34299787ffabf6610418edf16646b8ddaee2bdec69a",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_sync_write_declarations.py": {
+      "sha256": "9de30a4f680d56b15f6110155ec5af1a40dfdfa4fa0edb41fa33545e4cb485c8",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_sync_write_regression.py": {
+      "sha256": "200a606266937131229ffe485e1b1cd3f065eb11c7706fd7f8d13f9db8c0d0b5",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_synthetic_client_guard.py": {
+      "sha256": "18d79c3b777b98f6cde4a220caf1e045b82c8390dd410bfd57892f6fc4c3492b",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_user_credential_file.py": {
+      "sha256": "3fe4ee9c5345c5760314082104ecc8becafe74aa35fcbfa1b24394fbaf58f43c",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_user_settings.py": {
+      "sha256": "1256bac96fb5d8a0bbc7ecb6c2a5dfb9b884f935146c2ffd88004269c0054a19",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_w1b_upgrade_path.py": {
+      "sha256": "8ca0f19cef615913522b8cb59768f0be6b22b4cd2a68f1d8b65ad006c6885188",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_w3g_followups.py": {
+      "sha256": "a554b3343c0f6e679d2ff3264da7ffaa7494f391efa71053f7c1f42bfc2fbb17",
+      "kind": "file"
+    },
+    "plugins/agent-pack/tests/test_zero_byte_config.py": {
+      "sha256": "30ce3d515f7f689aff423096e1244c436ddf9063cffa9e2ae0ffb7b6083386f8",
+      "kind": "file"
+    },
+    "plugins/agents-init/.codex-plugin/plugin.json": {
+      "sha256": "4291dda69ad0990db34dc75b81fe1197b89017cbb5a493a1375b1a471baa5f03",
+      "kind": "file"
+    },
+    "plugins/agents-init/content.json": {
+      "sha256": "00d8c5614fdb6b9139651e7c59cb3324070b34e5e40a67ba0f9c725f6b366fd3",
+      "kind": "file"
+    },
+    "plugins/agents-init/plugin.json": {
+      "sha256": "7c59c3de2f075e1e3c594f0182d780790a919f66e2ba4b91a4398c9eb329623d",
+      "kind": "file"
+    },
+    "plugins/agents-init/references/layering.en.md": {
+      "sha256": "aa0167a5507747fda2a1c7e9dda49a6f7a8d12fcca7dc01f3d1496915faf3d77",
+      "kind": "file"
+    },
+    "plugins/agents-init/references/layering.md": {
+      "sha256": "f46849fc938abe5ba372ccbc843853de90b7657df1f675cd288b7bd8576064ce",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/AGENT.template.md": {
+      "sha256": "4fe1115569c12ab007cd7d388f49c2a4c579864d5c0bf04a3180ea4b0796220d",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/SKILL.md": {
+      "sha256": "b2ee1720fa53837e418e7920209dde7a301fb298ed3f1ff5e85510e662285cb0",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/index.html": {
+      "sha256": "bb92e5c822332097a54e61bed39eeb4346676e0eb0b9870fb96352fe9ef02620",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/launcher.en.sh": {
+      "sha256": "105a8800889d4479b1ccb3cfe3ac7e1d92cb4b9c7642a089d64c297eb80e8189",
+      "kind": "executable"
+    },
+    "plugins/agents-init/skills/agents-init/launcher.sh": {
+      "sha256": "cf27d6cca786905a192446ea4eefe5635942914c3358c78d12117af912107cad",
+      "kind": "executable"
+    },
+    "plugins/agents-init/skills/agents-init/project.schema.json": {
+      "sha256": "381f0f0fd2003876b78440fb7f647d49d3c6fa5466efc8b0d5a89548c360f16f",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/adopt.py": {
+      "sha256": "1253b3a423bf5e5ee602c92932d6f262f7790555ebc5b5e5127b70030b925970",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/baseline.py": {
+      "sha256": "b48b6768cc2f0afcee5d17ed8f0ba1627837196066f956f43afe22a4d8cfd690",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/i18n_init.py": {
+      "sha256": "cce79371de9ebff066eb34ac62b4bd2466df4c940ffebcc92ebfe01b597b73d5",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/init_project.py": {
+      "sha256": "e7a7529b335ef03f560582aca3df6cd97b3dcd414452c343f3b55fa495aa700f",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/locale/en.json": {
+      "sha256": "e4e2f0fdd851198f9685d993bca5b79a10d47d3a7befda26c1cbb69e8937e8cf",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/merge3.py": {
+      "sha256": "deed62313cf1aff221d49fa66533a3c962f7925c65efe315ed9be0f44264aaaf",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/regions.py": {
+      "sha256": "70cd90d25a96cffdb7705566ed3a2fccf036bff88c4180505993837458e11591",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/scaffold.py": {
+      "sha256": "47c52298b56d9a044dbac08dd55cbb5a2b6157b141046404c4a23db9fc230f4d",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/test_00_hermetic_env.py": {
+      "sha256": "42dd8c73551a5e213cb5ceba0b99ec44dfd1b049612359fe8af5b61c1a20e0a9",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/test_adopt.py": {
+      "sha256": "868e42c3b734fa4398095fd6fdcd42056c607ecb60bdb0183917e67dee9b940b",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/test_adopt_recovery_preview.py": {
+      "sha256": "b782fa67218ebc61d55481b10602cf798c3eae813b4b349345970003cc7fe802",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/test_ai_contract.py": {
+      "sha256": "fa9f4aece53a8558da67e16b5dcb3c50c29533d2a36b7378a49093747d522a4c",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/test_error_messages_i18n.py": {
+      "sha256": "0aa40c975707a82996db7b68dabfd554edaaa620c4c833d5a93b2fda5f3884a2",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/test_fixtures.py": {
+      "sha256": "5348ead601c632264ba2ca9772eaf5d39d4020b5e260b0d9636e43059bd36407",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/test_init_project.py": {
+      "sha256": "8a7a323469839f2be04d907de0ee8b43d5a2b0629dd220d4a716cff8253b8e23",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/test_launcher_language.py": {
+      "sha256": "0cf1b35102bb79d72a94a7470e143c9f85b51b41e8291a8fd3a152a3610997ba",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/test_merge.py": {
+      "sha256": "940079db6033784251141703272984ebabd700dd03c5fd006cf8265660e47f7b",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/test_multi_value_options.py": {
+      "sha256": "327711530005de38042eff0d3aafa09ab4b70f8f994524c2293230968364c320",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/test_private_ignore_language.py": {
+      "sha256": "4f23d4b18b55c5d0a7eda63587c76ea326b0f77196b01cb39b3c2d9ab8b77333",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/test_rc1_to_rc2_rehearsal.py": {
+      "sha256": "bc6b686cb14c9a53729fbfaddfd6eaaf8cb773ff070ccbf3c647985618d5ee3c",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/test_render_input_drift.py": {
+      "sha256": "8dae78feb2af49ee5a9a1f51c0aca82b4657b463724515517467126501abc365",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/test_resident_budget.py": {
+      "sha256": "d9dad1fd518f04d76f1db98aaa66fd42fce430ab89e46cae8aec1653f23b5eb5",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/test_scaffold.py": {
+      "sha256": "49331cc57e0f8dceeb58ba7a90502f712c43ac21cc15dbde5ad3f2673ac59b2c",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/scripts/test_upgrade_matrix.py": {
+      "sha256": "c0cbac556eeb5c15614bf35199f330e30d23511c15a3a1b805efed05f9361c69",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/skeleton.json": {
+      "sha256": "4a7c2ccaed293bc63ae2f3b3e6c8fa5e906292462f81c41a0fc88fcb22a3eeeb",
+      "kind": "file"
+    },
+    "plugins/agents-init/skills/agents-init/skill.json": {
+      "sha256": "0d84645a5e755ae8b59e40e289b4830ee690a52ac13d8d9dd56587d1297a32a4",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/.codex-plugin/plugin.json": {
+      "sha256": "1db7c1e901bd077b7d27bb40e2889e88cdba3fdc4a40a81b9c24efd337d102e6",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/README.md": {
+      "sha256": "246b5c9896eb0b8a1187626ecabb113aec48de0060e6f8f3612cc1a8e04d970c",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/.gitkeep": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.align-requirements/versions/1.0.0.json": {
+      "sha256": "26b95f2edce0d4942b3652c624b270a29fd75caa1fc5717debdffca126241091",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.align-requirements/versions/1.1.0.json": {
+      "sha256": "13b83b21cf168b7aac9324f119781f8a7ef167817fccfc344248c06ad0b55042",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.assumptions-authority/versions/1.0.0.json": {
+      "sha256": "85b02b03bbf8447f703820026d9ebe6e9ac1182000c90451dad4c81cd23c23d6",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.assumptions-authority/versions/1.1.0.json": {
+      "sha256": "9b09876d87f31e96e6fc72327b00f42ef33a75ced6a90aa8056c1c4a853891a5",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.batch-questions/versions/1.0.0.json": {
+      "sha256": "2cad060df9195bf6f47083b0443fb92a9e1735989991aab34aae0c2651d18337",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.batch-questions/versions/1.1.0.json": {
+      "sha256": "3a94132fb0b3c2ddde4d475460eb27eee07de016474ecdb71ee79f80d80720d2",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.bilingual-terms/versions/1.0.0.json": {
+      "sha256": "420531760d1ab5ffe52395a680597cb652574027e542fd4684b7166e14918c39",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.bilingual-terms/versions/1.1.0.json": {
+      "sha256": "a4088be89abc358e845ede0059d48e561e88db32244f3ff61e5f95315137712f",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.calculations/versions/1.0.0.json": {
+      "sha256": "e54f87a7993d5908a1adfff07534b85af96a317d90b6eda6b84d3f8701331a18",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.calculations/versions/1.1.0.json": {
+      "sha256": "a63091197230f82018cb0d806cf316f047f56e45f3a60e4ddfea4704792d9244",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.chinese-response/versions/1.0.0.json": {
+      "sha256": "6bd3337a65a81251fad64555a7702016807c64e78aeb9709cb50cdc7325662c5",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.chinese-response/versions/1.1.0.json": {
+      "sha256": "096dc9a1446ef259349f0cd26b284cfa62a3ce3dab445e7a0bcd44cdb0386c65",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.clean-deliverable/versions/1.0.0.json": {
+      "sha256": "f0af00b2666ca7146447f17c8e13ca01c9e0d73c01883797787b44c045b06df2",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.clean-deliverable/versions/1.1.0.json": {
+      "sha256": "8d75b649d05a5c774ccde496708ec52fa369e1843d7138985585e8d9f04ec033",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.complete-options/versions/1.0.0.json": {
+      "sha256": "ef9ee103ee35dea554ae5d72735ebdeb7b0e16bf707b2362ef31be004c63110b",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.complete-options/versions/1.1.0.json": {
+      "sha256": "61f68e08a26a7f05df0d93b784135d5f45883c025b14049e50ca076c6c4f3000",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.conclusion-first/versions/1.0.0.json": {
+      "sha256": "2c0975c3fba8d4553b69a714fd324a1240c10ba0429904740db853cf10d8f8d3",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.conclusion-first/versions/1.1.0.json": {
+      "sha256": "56fb508b615bfcd87ccb3fe28e7a3ad8e3214ecf98b8a10d0c3e8ff1158963bc",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.concrete-titles/versions/1.0.0.json": {
+      "sha256": "019d017fc9181339f1f969fd3e81323761e28b755c4ef434fb6af4d55925f538",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.concrete-titles/versions/1.1.0.json": {
+      "sha256": "0b73490415ee802a7f56210f95fb4a16aadf317b3d7b0a1b454c8668d4b58c3a",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.consistent-items/versions/1.0.0.json": {
+      "sha256": "dd7030332d69d2eb91a7b1af34a3ac37d49e4018365da1e7a2d10afd71ed66f0",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.consistent-items/versions/1.1.0.json": {
+      "sha256": "469d766d152c5e6016b40f819210def87431513d02c6af156dcf547c146e7070",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.device-readable/versions/1.0.0.json": {
+      "sha256": "0afce0068b778ffa8c623cc1ff208192f70e03434f0ace4fd303565ba728a75b",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.device-readable/versions/1.1.0.json": {
+      "sha256": "4119293934f793261f9de6c0b284eaecfbbc631f097d962c5fef033f00acbabb",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.editable-diagrams/versions/1.0.0.json": {
+      "sha256": "68d293ebd061527d948e892b9f4503a74043ed37ecf2a922cdd9047f508e2ed8",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.editable-diagrams/versions/1.1.0.json": {
+      "sha256": "d99260419700ca8470f2d2aea5833e8fd3250c1565ee8aad22c9491a271a3d29",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.evidence-inference/versions/1.0.0.json": {
+      "sha256": "01593b17d08a67ee41b28d96e454b25d752fd5eccc341476a75d2bfb541884f2",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.evidence-inference/versions/1.1.0.json": {
+      "sha256": "f44065db407191f229375f1a76a282468618e5dbd39dd014c4bbc6a33856b60c",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.maintenance-chinese/versions/1.0.0.json": {
+      "sha256": "6a6659917a0bccda3750f79727ea433eb63d40426aa2a212b65499a8160fc181",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.maintenance-chinese/versions/1.1.0.json": {
+      "sha256": "a2ba7d257ec73f3ff8aae12407aab79e0f76e2c58ac30fd2607b14b0939f0218",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.maintenance-project-language/versions/1.0.0.json": {
+      "sha256": "c29d447ac315533a52a6c242d7cc52b1668d9945c87c1f922dce261872730235",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.maintenance-project-language/versions/1.1.0.json": {
+      "sha256": "ce1cbd2b5cf976dbb618ff2b0a03fd4a2c75ea7cd90fd9cf5b3f4e7ea97f4504",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.markdown-structure/versions/1.0.0.json": {
+      "sha256": "3647daeb2f4e4f532c8f77a033703bd3b36bbdd355a1f1f6ce8ac1e19afb66d7",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.markdown-structure/versions/1.1.0.json": {
+      "sha256": "5e026f87da514f3bdb3c883bc1cd202e0414dc656f0021e35b47223b76f48a9a",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.portable-files/versions/1.0.0.json": {
+      "sha256": "f638ce7554a11e8f793b63ee01ea0ca65a8df405b3ca34da1ad8865960908057",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.portable-files/versions/1.1.0.json": {
+      "sha256": "d2af355593b8fffba6d19b558bb1edf23bf367f647af2d938d3cb9b1565ef0f1",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.report-context/versions/1.0.0.json": {
+      "sha256": "c423df33e1ad8dbf7d060b15fb23b35b68ebf924beb76ac129b346e5cf46c917",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.report-context/versions/1.1.0.json": {
+      "sha256": "4c6f467b8fe75f878d4f946f8a8f88049d3a28dddbc18368c5705f84e4b47cb2",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.report-formats/versions/1.0.0.json": {
+      "sha256": "1fa5a40415061366227cdba554bc811bfabdc764b110adfdfedf5935e2239774",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.report-formats/versions/1.1.0.json": {
+      "sha256": "9ad59f85e307b0db19bdfb0d8bc31e26d39fb70523ea246980e7ab00a70f1e09",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.report-review/versions/1.0.0.json": {
+      "sha256": "054ebce7547cf7254a0d9d03af8b651daf6ae6361c921e3fa111aea7f9d96d4e",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.report-review/versions/1.1.0.json": {
+      "sha256": "c607bd8730f9a48fa7dd0be4d7c404454618eb8f0340b698c3c3acec0784cb91",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.response-brief/versions/1.0.0.json": {
+      "sha256": "1d64ac6bedde9fd7205c6e517bb484acebedd08fe82f06aa761cf04bf010414a",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.response-brief/versions/1.1.0.json": {
+      "sha256": "f50c23c0f658e9a2d14f491413e3f2819fba1eb4d8e5ba6610c166bc89b6da22",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.response-dense/versions/1.0.0.json": {
+      "sha256": "5dda9f066dae841df986a190f00ea0bc56c0d3b0ce42ebffa9b2e1910dc0c4b9",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.response-dense/versions/1.1.0.json": {
+      "sha256": "d77749efa3632c92ff4578b2c5fac0ec4f0e5d11649898a0e4a81908e212be26",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.rules-tools/versions/1.0.0.json": {
+      "sha256": "6f0657b70bd2e15e0dc68b95a9ef77234cd4af79d40a9a9f8a8158da16323a8d",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.rules-tools/versions/1.1.0.json": {
+      "sha256": "230320a6db7fa104d10397835144980b2bb6f2d9764e1f61896e4a4fecd71575",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.semantic-wrap/versions/1.0.0.json": {
+      "sha256": "77890d37d6e21bf0568df250d5ec6398699c595728decf624d2f6ac8887802d7",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.semantic-wrap/versions/1.1.0.json": {
+      "sha256": "109922c31ce787651ce8bdacb417d2a55eb59207b82a665a7867634bfbb899a6",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.solutions-proportional/versions/1.0.0.json": {
+      "sha256": "4ba50387659bc4e4593026a2ab253abda0f9d0e8e959063957dc58d72dbd5dac",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.solutions-proportional/versions/1.1.0.json": {
+      "sha256": "270405661e4e8bc4e553da72cbd0b101c2b2dad83deb121e657f2f64612f81c3",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.solutions-three-level/versions/1.0.0.json": {
+      "sha256": "c9c2c2bad29e79a649ce04c95c9a2cb5a7ba6b92e5318878d7d5a40e50df7b6d",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.solutions-three-level/versions/1.1.0.json": {
+      "sha256": "e092af0ea720db5d59d727e778a01f1251aa8dd69a3f1cb1d4f3befd783b2838",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.tables-compact/versions/1.0.0.json": {
+      "sha256": "0822de141431d920e6bf8ae0cc7a07641ad34e4248d252133f5a488fc17610f4",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.tables-compact/versions/1.1.0.json": {
+      "sha256": "d292b63d74d8dcb83516b9031afe4f60402b2e4e4c1db8bc2f9275431988dd02",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.tables-list-first/versions/1.0.0.json": {
+      "sha256": "8e4d9f8d0382ca9a4a06a31e64bc402bfe1d2f8fd80f576670d28de26565fe15",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.tables-list-first/versions/1.1.0.json": {
+      "sha256": "27a37e8d5265f16aabed620bb4b6084707b5bd8412f3c7d55ad420ffd6cec1da",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.test-evidence/versions/1.0.0.json": {
+      "sha256": "5fb88ea8478601128a5662077beb8180126c3c7529a9e54fa4b324a47e1b9304",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.test-evidence/versions/1.1.0.json": {
+      "sha256": "e326dc4f447ff22ee270b7271bb9dc3414888b4e7f2c5ae3a889be58102ac630",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.versioned-files/versions/1.0.0.json": {
+      "sha256": "b5cc996847cf20f4764be135c4a5189a30f16dd26d4eaeda38bf6318820c256c",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/rules/om.versioned-files/versions/1.1.0.json": {
+      "sha256": "3e8cbf610d5d5e1db63bf5c8fc5b32adf1d0489216cfc3248146a688fe17bb2d",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/templates/.gitkeep": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/templates/delivery-standard/compact-tables/versions/1.0.0.json": {
+      "sha256": "b0d988b5e62017ce4784466f590fdc3ac3693412541ab71f788beac0658c25e1",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/templates/delivery-standard/compact-tables/versions/1.1.0.json": {
+      "sha256": "f0b724526a56c6aa9f22388a2696c093ae6d33fb7c04325413818def2008dd03",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/templates/delivery-standard/list-first/versions/1.0.0.json": {
+      "sha256": "3ea2774fb2f3fb5943d83eae3d36c637b4bcc6bbc45c54cf4428de0db1c4240f",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/templates/delivery-standard/list-first/versions/1.1.0.json": {
+      "sha256": "f998047856cf540ea66ef67146c10d4562f16d0e97b90d00184538fe97548034",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/templates/development-standard/chinese-maintenance/versions/1.0.0.json": {
+      "sha256": "3d268a6a323d4bac1afcd5b8539b65f4019ab112850b223c61ee06615840248d",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/templates/development-standard/chinese-maintenance/versions/1.1.0.json": {
+      "sha256": "8e2cb128b93efc3e6c04c418fc68a16c32eb200b7231d3829b3a4c3423cd17d3",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/templates/development-standard/project-language/versions/1.0.0.json": {
+      "sha256": "6f2d69873b198ce0cf7fac509cbb8f4702de37c8d98ff3c5ec31578022e0d990",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/templates/development-standard/project-language/versions/1.1.0.json": {
+      "sha256": "5f0e8750efdabbf4b3de84258c1f978d103d60afcc157798b4271468595239fe",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/templates/response-style/brief-chinese/versions/1.0.0.json": {
+      "sha256": "951aacd484989835be5811730510a103d2efe044342f275066f64765d747448b",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/templates/response-style/brief-chinese/versions/1.1.0.json": {
+      "sha256": "6e1fd5bf2d343ae3f769ba5df60e2a9754a147935a3fbd12272ff2488d956264",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/templates/response-style/dense-chinese/versions/1.0.0.json": {
+      "sha256": "72479e811a3db0a9c50401a60f0c06694e00014a558ad1c20ed78945e99edcfa",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/templates/response-style/dense-chinese/versions/1.1.0.json": {
+      "sha256": "8c2a06377aba9876ab875c32e9df33cf508dc2b5ac05b10d3363c68c07c36b26",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/templates/scenario/concise-project/versions/1.0.0.json": {
+      "sha256": "efa1adfed739a206699cd6ae34b620d8c4717343959ffe63fe7ecc0456b16614",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/templates/scenario/concise-project/versions/1.1.0.json": {
+      "sha256": "6ead723134faf73b2c63ea5f73b89b460bdade4a6c850ad50459450da152fcea",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/templates/scenario/reviewed-project/versions/1.0.0.json": {
+      "sha256": "4b51fcccb57c237eee3fff56b2a73c86252bb7ee9cb5e71d1aa2cfc0d6062aa1",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/templates/scenario/reviewed-project/versions/1.1.0.json": {
+      "sha256": "056c2da8c8bcacfce3fe4da1c41e4c0c1715b1c8a5121a102e23b0b772359b26",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/templates/work-method/proportional/versions/1.0.0.json": {
+      "sha256": "e73ea29f532d09813b00ed161e9beb7ab079eb56dda5ecffda1c30cc630d0bd8",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/templates/work-method/proportional/versions/1.1.0.json": {
+      "sha256": "12724039f6f7a45d9846549a638c6db78daba3b156fd0bde5d4704687c951cf1",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/templates/work-method/three-level/versions/1.0.0.json": {
+      "sha256": "0fa27605f23901f7d120d5d6c4ee63f14dbe12c4da53b1e3287da3d4b68da5ef",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/catalog/templates/work-method/three-level/versions/1.1.0.json": {
+      "sha256": "1d594f1d70693d5c2a7498293c08b81d32cc23fa8609da3f163802f57f60976f",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/content.json": {
+      "sha256": "36b7de66c932af3858c4a7e44915785296db8e3e5ed68ffeee846979f6046f7a",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/plugin.json": {
+      "sha256": "16959a54d3b05d264e8c495ae0f5fc96cfcd1b8946ae1cce9f3ea967c0b0669a",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/references/inbox.en.md": {
+      "sha256": "31eaf127f4b30c841e60d9795bb551a27bbeea92f2f372049247a7b769a9e50f",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/references/inbox.md": {
+      "sha256": "ec7448d80e35ef266f2a342597a1be0706bf929afcc00847360a7e740713d703",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/references/lock.schema.json": {
+      "sha256": "17c317f70cb7f79a2c8e3bbecd89349cca989ab28d9bf63205ba71a7f92d6393",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/references/onboarding.md": {
+      "sha256": "715f3c6f1854447c89d96a22ba52bc7f069ab24858bbdf0a0509ebec341f35cc",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/references/profile.schema.json": {
+      "sha256": "fd74b5ed85339f0d63fd73a7d37867744eb1a029afd1d3321a9fcd3e6e4edd15",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/references/rule.schema.json": {
+      "sha256": "fdfe071a982ffaa8406a17bf843b62feb495a1afe33c3e8ebbabdcaba37abd4c",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/references/template.schema.json": {
+      "sha256": "e09d817be51125ee766a703fc6c8a6d327ef3974e2d2a63c7cd5c5c64845b7f5",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/references/versioned-template.schema.json": {
+      "sha256": "0fccaa0024b5505c7d575bec69e68e037792fec291f36fe7177e4790d85bf242",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/references/versioning.md": {
+      "sha256": "62a6b2a42080bcc1c57c2eaf9a6d9914f5383c6aa9474887e7c4ae686bc3c921",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/runtime/constants.py": {
+      "sha256": "e2cad8fc6a6b5f1163ecbe5cc18f59b1fd21bd09830f3878009399a0678551b6",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/runtime/context.py": {
+      "sha256": "7553cd632c70c9aad064fdc525eca97dd678af7f8558349cf025d3205b4cd870",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/runtime/i18n_opinion.py": {
+      "sha256": "cce79371de9ebff066eb34ac62b4bd2466df4c940ffebcc92ebfe01b597b73d5",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/runtime/inbox.py": {
+      "sha256": "feeaaf4c24bd3d97d40a2a8c30a14f5f7425bd06cd10d1030e94063abb32340e",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/runtime/inbox_relations.py": {
+      "sha256": "c6fc83e1856fffe30d23eb7aecb9953cc0cbb0659f9aee3c1217f56bb243fe38",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/runtime/inbox_routes.py": {
+      "sha256": "07ceaebc90ecf838f747c8aeb271da847d69e9008573f4bcfdcb001d47aa46fd",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/runtime/inbox_text.py": {
+      "sha256": "f2b25dac00e888292e051a5f13d5117e73f44be9dc81fb8ea19f4f3812211f94",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/runtime/lifecycle.py": {
+      "sha256": "5bfe536405cd7e8205e5a2124c43ae29599cd063e874a6b4516ebcbcd89ebf62",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/runtime/locale/en.json": {
+      "sha256": "2427ae020f1aa667478a78bf546a51416cc84c44a283638a51ba7f1efda4f63e",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/runtime/migrate.py": {
+      "sha256": "908a5e296f3508a6bf26536db48736a4dd1d43a71f29d28d7bce9191bee9cbea",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/runtime/opinion_manager.py": {
+      "sha256": "ed542c5f4b4bac8651a268052615274e1d64e151c51b68afea698b136cfc8597",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/runtime/route_check.py": {
+      "sha256": "d15986c0e365c3a7d2860ff0d24d9d485a29adb1a0c92f7a940091021e991f46",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/runtime/rule_lines.py": {
+      "sha256": "81d6ec2ffaaf7bbbf10fda030424d712feb97ba6dfaee4064fbcb9908a2acb43",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/runtime/tags.py": {
+      "sha256": "02aa32551716b2f2e0882a2b105d99653992aa610f4f238d7c998321154f7111",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/runtime/versioned.py": {
+      "sha256": "4fba5eee05f1828e67d2fcdbc4ccb048b9510ca6357f60be0c278cac6aaa2a77",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/skills/opinion-manager/SKILL.md": {
+      "sha256": "bd4485a63af8dab611a9a2afbebe0ce4e341008ef3716191293fc326acf081ff",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/skills/opinion-manager/agents/openai.yaml": {
+      "sha256": "0ee12b199e78e0456d95ea69ede4476eab507360a7f377f366e76b365e557a0e",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/templates/.gitkeep": {
+      "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/adopted-20/.agents/moe.sakanano.agent-pack/project.json": {
+      "sha256": "fc9fe7401c2fa101ffe6a68373ee97bce5c970349d3537b6319a47ed866bec60",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/adopted-20/.opinion/inbox.json": {
+      "sha256": "9b7c2b6d7bb373743311ee1ad3629638cd76a5660e33e18891afd8e2fbf3690b",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/adopted-20/.opinion/profiles/private.my-opinion/versions/1.0.0.json": {
+      "sha256": "7574036e82e77b4aff6fe1e76000358fdcd18df9d032f57d31012c6feca6867f",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/adopted-20/.opinion/profiles/private.my-opinion/versions/1.0.1.json": {
+      "sha256": "2f7cf3893b11ee99842bad4f2cc8f95fdedec491057962c8b1699f7534b342f1",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/adopted-20/OPINION.md": {
+      "sha256": "a4ac717a5616b77b41c4aac0aa8ede75492b9292a7fa4d650a06b742b8154ee4",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/adopted-20/opinion.lock.json": {
+      "sha256": "47c9b96970ad744b2eafa371c04ca5bbf4b7d4c26d162793e7132771524c779d",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/atomic-20/.agents/moe.sakanano.agent-pack/project.json": {
+      "sha256": "fc9fe7401c2fa101ffe6a68373ee97bce5c970349d3537b6319a47ed866bec60",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/atomic-20/.opinion/profiles/private.my-opinion/versions/1.0.0.json": {
+      "sha256": "6983cae7f399458cec5870190a7f8b2aee9c182c07104161b21d32135304a8f6",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/atomic-20/OPINION.md": {
+      "sha256": "13f520d10006d6b94d1a1259baedb83751c7834f418e6ca3e7e58818267a3aa1",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/atomic-20/opinion.lock.json": {
+      "sha256": "b31f4d2820c7b398da56241be6c203e890ecdab9ae3eb4a016cf0200f149dceb",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/blank/.agents/moe.sakanano.agent-pack/project.json": {
+      "sha256": "fc9fe7401c2fa101ffe6a68373ee97bce5c970349d3537b6319a47ed866bec60",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/blank/OPINION.md": {
+      "sha256": "f1bb28acabba80bd125632ffeb9eea7c9fed97e7abc66fbfa0471550671cfb2a",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/bundles-21/.agents/moe.sakanano.agent-pack/project.json": {
+      "sha256": "fc9fe7401c2fa101ffe6a68373ee97bce5c970349d3537b6319a47ed866bec60",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/bundles-21/.opinion/profiles/private.my-opinion/versions/1.0.0.json": {
+      "sha256": "473b933a131cc8c03a2f773f689ab9ebba02ddc72b671dcfa6a71ec6b00b1eca",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/bundles-21/OPINION.md": {
+      "sha256": "10df8c6c49e28193750324df2a7a604b71926597117636f6b7b9ec6c4299629e",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/bundles-21/opinion.lock.json": {
+      "sha256": "9d0896ae9c15235f2d7a2fe14d081a2d1b5cb0cc08537fa6ac9e3009634b6fb0",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/edited-20/.agents/moe.sakanano.agent-pack/project.json": {
+      "sha256": "fc9fe7401c2fa101ffe6a68373ee97bce5c970349d3537b6319a47ed866bec60",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/edited-20/.opinion/profiles/private.my-opinion/versions/1.0.0.json": {
+      "sha256": "7574036e82e77b4aff6fe1e76000358fdcd18df9d032f57d31012c6feca6867f",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/edited-20/OPINION.md": {
+      "sha256": "419b89d3be5310024bad2e5478135907283f246590b2888dbccb0b247219a818",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/edited-20/opinion.lock.json": {
+      "sha256": "6502107d363f7af5bf92a32280d9e8b0435fea32a9b32c5adb6b13e0e81a0946",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/reviewed-20/.agents/moe.sakanano.agent-pack/project.json": {
+      "sha256": "fc9fe7401c2fa101ffe6a68373ee97bce5c970349d3537b6319a47ed866bec60",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/reviewed-20/.opinion/profiles/private.my-opinion/versions/1.0.0.json": {
+      "sha256": "7574036e82e77b4aff6fe1e76000358fdcd18df9d032f57d31012c6feca6867f",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/reviewed-20/OPINION.md": {
+      "sha256": "da0fa79a99898839c39bfdaccfec4ac34c89cda75145a054418b0a5af6d0fc9b",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/fixtures/migrate-v6.13.1/reviewed-20/opinion.lock.json": {
+      "sha256": "6502107d363f7af5bf92a32280d9e8b0435fea32a9b32c5adb6b13e0e81a0946",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/inbox_budgets.py": {
+      "sha256": "e62a270a4625f632f10d2e5dbcb264b989f2ce8fac590684316719442c761d84",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/test_00_hermetic_env.py": {
+      "sha256": "42dd8c73551a5e213cb5ceba0b99ec44dfd1b049612359fe8af5b61c1a20e0a9",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/test_catalog_bilingual.py": {
+      "sha256": "7c1660faad62a8ced515b18f3f24bb7fb1ca0f8496614c94a0b7c59e409cfa09",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/test_catalog_no_routes.py": {
+      "sha256": "19f9523517b3e814d5317bac1a2447512d691a46130c379823bda49913cf5285",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/test_context.py": {
+      "sha256": "8b6d72db88a7868d4e75fa86ba4a6acbc907bd63bda52e4127879aadbc1420c3",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/test_inbox.py": {
+      "sha256": "88b35e4b6c9af3787ec5a18d1db7519e184d99e8bb14d5aec77ee515d0e44b54",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/test_inbox_adopt_shown.py": {
+      "sha256": "1c41e764eae906c8f6fd9f26014b36c9bde2d5cef3d14864faf015ccbd0f6e29",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/test_inbox_ask.py": {
+      "sha256": "b4fb622724724fa22bd80f33f4a6a4a93cd00da6c8a9f6203c6c9da3388e6009",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/test_inbox_check_revise.py": {
+      "sha256": "fa6ab890e74a5fcbdd5645b3069b0d6df729282705fadd2136f3af8daf3b39bf",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/test_inbox_confirm_modes.py": {
+      "sha256": "2dfba8b957881950e5292b9edd2162816ca97ad6f13732d330cdde18684cadc0",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/test_inbox_fields.py": {
+      "sha256": "a4dd6c34b2541d07012a715b26a138259e45e5d462511de087ac15a269352838",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/test_inbox_peek.py": {
+      "sha256": "093acda2369e84e2127f2e2c0ae93df8ce930bc2039f9901856e72724d6b28f6",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/test_inbox_routes.py": {
+      "sha256": "0fe9ed95c5672f0943180c1c3fddea315f31df90fccd13aeb97fa0974d55ac61",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/test_inbox_shown_gate.py": {
+      "sha256": "ca010d47cc7c95c019a7e221b17680a5fa6136a97faf8c9eed05eb66b5e85c16",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/test_lifecycle.py": {
+      "sha256": "0f0de228a46f9919efdb469a45c403a1caf21265885d0cbb98365b4c963b58cf",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/test_loading_budget.py": {
+      "sha256": "d58c1fca96bf5b3fe94153c6cc6eac7bdec3ae32d1402a7f6cc30f74e1be8661",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/test_migrate.py": {
+      "sha256": "b03ebf1ce563c26f7803b79eccadfe5e00cf841af2dc1b4147a30337b683fa11",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/test_onboarding.py": {
+      "sha256": "699263ac8a49481fb4743bf01f950c481f68018c461e4b637644fefcf2979bfb",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/test_opinion_manager.py": {
+      "sha256": "51cb89d66aeb5089805c716e9957773816b8955e89903df66b8979326c1cde9b",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/test_route_check.py": {
+      "sha256": "88deed72a6ae6126c9c456a994a37e5e104cccc2e1cb5027c4ed76cbf041b372",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/test_shell_quoting.py": {
+      "sha256": "fbcf26c48b9fcac33b2d5cb7564986b6601edaa2cce36bc285771e0cd4fef081",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/test_tags.py": {
+      "sha256": "9f745577856e0934926caf00a5119e48498a042fa46c7a8dcc40f52fca4d6309",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/test_template_loading.py": {
+      "sha256": "43542a9d9faf07b162ac3192431b138ae1236ad19ab11e05aa5da762a174a522",
+      "kind": "file"
+    },
+    "plugins/opinion-manager/tests/test_versioned.py": {
+      "sha256": "a36fa6ea911566c55b58f479acb6175eb354862d1180fd31c990cdbdfca8c99e",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/.codex-plugin/plugin.json": {
+      "sha256": "712714a3bf16baa2bdea2e6b791342744169b024689bfaed04fa35b3f204ab10",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/content.json": {
+      "sha256": "2afd0e96724349adba7804a131de66066721d17fc3df8fe2003d8264eb4d02b7",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/plugin.json": {
+      "sha256": "4e6836fb55958f78b4961746a810779930e90ff075c9a329576329d10f482ab6",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/references/asset-graph.en.md": {
+      "sha256": "8efa64105b539e7c0b5ff4a92e98338104c2aca7000c01eb856830eae7101b0b",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/references/asset-graph.md": {
+      "sha256": "1865aee13e28ddf0787c7a25a36c56545998c76c3702e83c6a9eb113f5037428",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/references/asset-synonyms.example.json": {
+      "sha256": "a3338b98addd2b0fa386829850e0dd2667dff593ac7aa7f8e70b91372b3439c9",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/references/case-workspaces.md": {
+      "sha256": "c66363fafae524d39ee1d35a0325a20e593d3b0a0bf53a60c0158efb40351ce1",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/references/case.schema.json": {
+      "sha256": "ecb37f084b901786bdc878cdc7f1e5d74c2eb31722d6a10fe24f6d88768bcbde",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/references/legacy-work.en.md": {
+      "sha256": "acb15546339b1130ff5ba5ee0557e7084255d189dc9cd6be86d18c69142e7e00",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/references/legacy-work.md": {
+      "sha256": "eecc1f2b5c461c75fa26b0f216c23b20f5eb9db448ef658340e1f27dee645a71",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/references/memory.en.md": {
+      "sha256": "bbe2c1e9b09017c984a4c14793d5d151c6ea23809ec4583ee13a0e33d028d6dc",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/references/memory.md": {
+      "sha256": "2a00f12f210bd9fb39c1448c6dc6e834ec05d088082506d7bb5c689dd1945d77",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/references/project-dashboard.en.md": {
+      "sha256": "944984fcfef47db4eec5784272db0a4111d89664a81c837c4a571cd839b0955e",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/references/project-dashboard.md": {
+      "sha256": "c8211fd8fa21f86e2cbb4cb4c81b7c3ad778e01ac2da73cdccf7230a1221993c",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/references/project-extensions.en.md": {
+      "sha256": "b1b7c299d4860f84215250a96cd2af340846e436d185aad941f0f34754831ade",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/references/project-extensions.md": {
+      "sha256": "66e813ef76b8bbda447446ff4b050e8f282774ce29b4b5d709bd094bd3a2cd71",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/references/sop-interview.md": {
+      "sha256": "de211d3c6466d2f5f83b0e8fea1fc571e7ba2b248f40c1e2346b0da4598904c0",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/references/sop.md": {
+      "sha256": "fa08af824b347b2abef3785614e9896241df8e778dbe3f7ce3e4aa87b8dfba17",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/references/wf-compatibility.en.md": {
+      "sha256": "f614cd62c455de1112ff8fba8845aab234b7ad2715f501bd1d712b5f5fb9bf5e",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/references/wf-compatibility.md": {
+      "sha256": "b102e90de4d33445c0854c1b8e6ddaf55adc36010fe0b1d3ca7cfe5ed307877c",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/asset_cache.py": {
+      "sha256": "d668fe14c57faf7bc206d0c053b28ee2607f4300ea3b9cbd390dc57b7c8630e3",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/asset_graph.py": {
+      "sha256": "9a0e3cec1aaea9b9d5d6e6d39a2ac886c5a2c8834ba49a4ae03ca4657c636b4b",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/asset_policy.py": {
+      "sha256": "d1038110f0976a3d6f19bace5cbeea50313306b79165fc0cbadaf197c0298ecd",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/assets.py": {
+      "sha256": "f19f7221e2c57b5996308b95a8589cb132205cc2b7f89e4993b05a8e2c96e304",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/case.py": {
+      "sha256": "c42d2fca73aa47b3a1e844d7bff540ff4110ec754a3c52ba7e5a307bfbc957f3",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/case_structure.py": {
+      "sha256": "f03107f3faf3f0e8f843537d1d861638e3cf9999b01796dce462ae67d23351d3",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/case_workspace.py": {
+      "sha256": "d2021777596a83389edcab65a2e50fa6c27a9094c121c8ab3c9d86bbc676c661",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/dashboard_extensions.py": {
+      "sha256": "895eb44dfa49247951b64e8187cc7b69084c7c7a9f28815200c30665932042ab",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/dashboard_text.py": {
+      "sha256": "8c054925ce5a8802bd7ab8b981bc78b35440e0f0eb548441e0b51afd0cff04c3",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/graph_query.py": {
+      "sha256": "e55062d24b7f8aa5b2c83f34479c9736e4d3ebfd97d41887b264c54bf40b6963",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/graph_view.html.in": {
+      "sha256": "1df51406806a8da67f3d1292c941b445e48212ae7a1aaa80c57650339b09cdec",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/graph_view.py": {
+      "sha256": "c485a1a72376d25dd77b5636e536210fbb387dee643f8edd53862de3dbfa3edb",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/i18n_orchestrator.py": {
+      "sha256": "cce79371de9ebff066eb34ac62b4bd2466df4c940ffebcc92ebfe01b597b73d5",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/locale/en.json": {
+      "sha256": "4456131ffd2a1981f987c6f7051ecc594cf8cf487df9ab6ef4cc95809d0244db",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/memory.py": {
+      "sha256": "365c2321a9fde2201503a502269c6849a5200698ea91ce3b46a276051b07850d",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/private_paths.py": {
+      "sha256": "5345aa17d8c90ceaeea39d7788b9c354e6e41518888833e72140afeaf284c330",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/project_base.py": {
+      "sha256": "c11a149c831d9e82ec2297dec48865713f79ce23c6bf42e813fbab62dfaf11b9",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/project_cli.py": {
+      "sha256": "9f1818d3dca131fb8866b51bfdffbeed39f791cc4c25da42834eaaefd845ae2a",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/project_dashboard.py": {
+      "sha256": "ace5de51b6b535d19081873fcd61ba8fd6655e032138d47a887b67c79b556a30",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/project_demo.py": {
+      "sha256": "d67616cb5ab4c4a681a05f85efabac058c7729b84a21dc0057798ea61fe0d937",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/project_ext_actions.py": {
+      "sha256": "808e8af2b37ca22272c134da5adf9f9b25271cc7f1669f4a0fd4ca509d6c46cf",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/project_extensions.py": {
+      "sha256": "a8d610e2b703d2f04e0872a04237f21e7ca7e11377afc9ad84a5efdaf171c046",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/project_extensions_demo.py": {
+      "sha256": "c515abc32eedbdab06b9208900e87990fcee0f02a692ff48047fb64c634444aa",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/project_graph.py": {
+      "sha256": "ecdeeb6bce9a3b8c340ac07d11d07448fc01d4d2d90a1ebf2ddac02e449ea32a",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/project_inventory.py": {
+      "sha256": "1e287c80fc02917b8b46a6a72602d84f35398076588427910c1895399dcc0911",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/project_maintain.py": {
+      "sha256": "ba03e1cda57f842379a158b28f52abc3ae53815b28fead5f26f0df3989beba62",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/project_menu.py": {
+      "sha256": "18ca3234a12e509bdb6920637d6edc396fc8ad0b0000c23f45f2b52dfc017273",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/project_real.py": {
+      "sha256": "36ed18ef0016e67db23762759955769d2fefab4864cd45d3dcc4c65b642f50b0",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/project_write.py": {
+      "sha256": "235bc6c2f9006304f4c9f7de0f77f5c0b8174d447d7469f8fe5a9d27d052b7ea",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/search_state.py": {
+      "sha256": "8030bf9134502baec99478b0a85913157300fc4d9a6f70f5c0ea5e7b6b00c156",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/sop.py": {
+      "sha256": "e5aae1719507566a2349213e0be947c3a149fa373e191df543374b5ec80295c9",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/sop_structure.py": {
+      "sha256": "bc8d9a714a064193e7080988e1a353e0a41e8f1a645aebf5537f5b9575b43b0f",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/terminal_render.py": {
+      "sha256": "3b8d4b4914ccf6e6852e7a513ee3f7c7beb482166493e1e10a5b32b0b2947be5",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/runtime/wf.py": {
+      "sha256": "cf3d49d308d0ad39bdef33d17ff1818d03e8f06ab38f785d6f24300b1bce7675",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/skills/project-orchestrator/SKILL.md": {
+      "sha256": "e937b9182fbea8363106eabeb77a4b912f4970907c0d98a0ee1c4d634e83fbab",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/skills/project-orchestrator/agents/openai.yaml": {
+      "sha256": "8f6f8fa7ff4a6d79ff5b417e19eeef2f83272a4d45df17fcd0764bc1af2c42eb",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/sop-templates/blank/SOP.en.md": {
+      "sha256": "f7929e5840f1a4ea7cb832d949237be43328c662c690fcc2e204bb36233940fa",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/sop-templates/blank/SOP.md": {
+      "sha256": "efec23ad29102590bdd16268c79222eb6f14fa8a1352deb27a5e55d35c413704",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/sop-templates/knowledge-digest/SOP.en.md": {
+      "sha256": "e30bb6fb0282f23e326e70404ac66e4419c99a53a2e3eb2cabfdffa5c2754e55",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/sop-templates/knowledge-digest/SOP.md": {
+      "sha256": "eaa8d7eb2338fe71b7a05fec662230a7e0b2e36f4727657558f2b51ed0a98027",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/sop-templates/knowledge-digest/templates/digest.en.md": {
+      "sha256": "9461e971a40307434d5460b12cf0938038ab6af2b2c98ce5a02260d816bc9d7a",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/sop-templates/knowledge-digest/templates/digest.md": {
+      "sha256": "0741e5a8008119528c5fc71cc9c3c8064dc1173d61465643e8dc5745883ccb9a",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/sop-templates/video-to-transcript/SOP.en.md": {
+      "sha256": "5c5797eed4fdadaec4089b43843bc43287d68cc6699e9fafd1803aa8e8e253a4",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/sop-templates/video-to-transcript/SOP.md": {
+      "sha256": "b8dfb1ecb0e2cf2a13d4acad78ee759f6c402776443cf5a70e2d6390a120ba4e",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/sop-templates/weekly-review/SOP.en.md": {
+      "sha256": "fd9734078467066463c8005c459a9c3885236545e622b1219c52cf5633045de8",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/sop-templates/weekly-review/SOP.md": {
+      "sha256": "9dee7bcbf351e395a66e042929eede0bb425a92a88db14944b4348f2de656b1b",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/sop-templates/weekly-review/templates/review.en.md": {
+      "sha256": "ba727876879208caad46c6ce9c51411e1f451e72003572ccd18de9ef6f55811e",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/sop-templates/weekly-review/templates/review.md": {
+      "sha256": "cf8321a1739cecf6286d591e88a6af86831b01c12e77834a873ea497a5db127c",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/templates/CASE.en.md": {
+      "sha256": "4aec0fab19c83bb5c2b72a31bbedb3425c82efb13e5d436f5cee35496d6eab74",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/templates/CASE.md": {
+      "sha256": "a33ffcec5c239cbcf4c0828f08336c578d6d184363b01db1419f74fcdc9e1086",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/check_cache_downgrade.py": {
+      "sha256": "54d668a14125404bc65b0973f44cf4a21467bf3eaab88e2a913fcbfab78bbabc",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/check_graph_view_browser.py": {
+      "sha256": "00b9a5282a042b6915c2f778d6d0c976bfd133a92300c348e1eecd38207ee759",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/fixtures/extensions_inventory.json": {
+      "sha256": "bc78fb276af8b1a989b3b22bb423412503fc76e0768013862ed796660d7fbaae",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_00_hermetic_env.py": {
+      "sha256": "42dd8c73551a5e213cb5ceba0b99ec44dfd1b049612359fe8af5b61c1a20e0a9",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_asset_graph.py": {
+      "sha256": "6c44edb1eda7934da9029003351e5f113f1df29e115fe59be188fc59e7913433",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_asset_privacy.py": {
+      "sha256": "5020ab2d3c11163a1dd93f3124850e21dbc074b76fe14668a47484654422a98f",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_assets.py": {
+      "sha256": "8efaabec4f1a7d4e64417424fa386e03af7bf04de45cd30fedf54c1883026b1d",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_cache_guards.py": {
+      "sha256": "76dbe4a6f22d98adffbdc65d3210abe5d42ad2ec50e4aedbf899caad5fe76248",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_cache_versions.py": {
+      "sha256": "ebf74fd830db30b3979ab32a00c10daa45808b6e2bf74509f9d0e71808dd35e7",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_case.py": {
+      "sha256": "1bd82c2a9594c5ecc4d52a71f8cb4f5b2b093e0050fa082cef9b59aed3496eeb",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_case_language.py": {
+      "sha256": "9383165cdf7241a55c359949bfe2e96b978db8f7c36dfa41ec99deae04c65a37",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_case_state.py": {
+      "sha256": "65ab3feaa98da8efc61b144b6b4aafec592ef9aaaa5f16f03816d8aff969657e",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_case_workspace.py": {
+      "sha256": "737bfcf11beeebd1621200111eb62ca4efe76d3468dab034c798b469f7266db6",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_choice_loss.py": {
+      "sha256": "9ad61b42378ee57573090e1a0735ea60a5d0b981b88063402991721367bdf400",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_collection_overlap.py": {
+      "sha256": "8a3258710c000fdcb14b67bc48fc65e246efa084f1d5cfdc17d39b1c6e76d119",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_content_change_labels.py": {
+      "sha256": "9b3caf6974026a652de3915d5452c65cfd3a5d72d2c14814938adcd808b74565",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_content_default_label.py": {
+      "sha256": "0862cf3fd27cab4067ad542d85cabe57d4fb661ee7d4270c701e1268dee16028",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_content_merge_fix.py": {
+      "sha256": "56a6f1de9a7c981e5456cab54cb9141797296b5e302c2413791be1a0adbf1961",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_graph_identity.py": {
+      "sha256": "3adf0fd67e5978fded5281983caac7e8a2f1e508e3895bc40384b11e4ce7b0af",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_graph_query.py": {
+      "sha256": "5bb19b297cfd07784456a4e29f62c680ec697537fbc20fa7ff3faec677af8af0",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_graph_view.py": {
+      "sha256": "645da4739460ea27cc57f6e026ba161db9831db0a99d5708b9eea31d520247ef",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_home_labels.py": {
+      "sha256": "b0f8d1cbebb533ae06933680988ae95a4935e08704202617c3f376a6a9b22059",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_memory.py": {
+      "sha256": "6c8ba9ce14543f50b128f20ac431b4d442b7f6c28d8e2acadc75a58551fa4834",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_memory_boundary.py": {
+      "sha256": "b8ac18353d71df96632c3fd21fd667880202b1dce36b78230a994cddfa80ec84",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_memory_startup_detail.py": {
+      "sha256": "410e47acf1f5428da4f24b81a67df92e635e290e8e80fe324b5536a0aeacc0ed",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_menu_authority.py": {
+      "sha256": "ef0548d89752e0603018f5f2f5f75c77b689e640983c1fec7764c6641bb93a25",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_menu_graph.py": {
+      "sha256": "c254fca9d63ac599ec227a3ade3129a689ba26f980e383c846f122013e784302",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_menu_inventory.py": {
+      "sha256": "2c3334c581b1696830118b4216b74c0515da48775edd330760d9a819944cb623",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_menu_updates.py": {
+      "sha256": "ce74fcd553119562fa67bf5428644680a5bd73a3510ea9f3cafcab7d3cc2fe4e",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_numbered_sessions.py": {
+      "sha256": "d779bd8fa89923501333078dcb76de99fd4fc5eb256a8310be69735e4c25de13",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_policy_json.py": {
+      "sha256": "91a9daf3332d9e256d09cad77724b8f0f1bfe45b75d310b95243b77b319add10",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_policy_menu.py": {
+      "sha256": "55921d07ff31e4095b86d14f48d18a004fc11da1bc645cd90b38b1c3f038f802",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_private_decisions.py": {
+      "sha256": "697b3cd8bfdf60c08c53251170de13014ecd2a9919d9023341e6c1f950f096d2",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_private_paths.py": {
+      "sha256": "e6f3834105be1522c9ecc5636cd6fcd0bef52c9683eb8ac5c6d496b3cc4f0708",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_project_cli.py": {
+      "sha256": "31afb9754705caf19678c7969ae7557c00915e025083c61c3a6c23d466357528",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_project_dashboard.py": {
+      "sha256": "424eb68c26cce46e25e078b35ce2805aa6ee864f47743f7de75f28f0765454e4",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_project_extensions.py": {
+      "sha256": "9bbe0069a5c7b1b104c5c9a3d5d271a0810a50543bc0a0eb660efd6c0f8fba26",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_project_extensions_actions.py": {
+      "sha256": "c346b09ff68142d9582dcc9eb2575def22f6614749c3bf338020fa8237f787bd",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_project_extensions_menu.py": {
+      "sha256": "9b596e279cc384517c2fc2d5467e1754d7e8cec8da3aa9544c3b7733acad0efd",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_project_extensions_real.py": {
+      "sha256": "4f51779f42491a7ab37c0105563df9fde393190a3cb97bde89ed2af0c6efd30f",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_project_extensions_wizard.py": {
+      "sha256": "d9dfca301caa02b1cc5fe4d88d04863a50d13f736a89c31b61050e54fffa1e1a",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_project_health_merge.py": {
+      "sha256": "acb804e2ebac91b4206e92a1b934a04211fe15a4b659403266d6d00f813e7469",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_project_maintain_clients.py": {
+      "sha256": "009c34fee60e7244954caf3ad6882e0b9e73af1a4c44be4a06cbbfc6ef76ef06",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_project_maintain_source.py": {
+      "sha256": "e8125b48dbaea26b372b9e417a8c4725a2dcd89858136876513b3bada65f880d",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_project_real.py": {
+      "sha256": "34333437669d72f1b6b55930419110acc1c9f89f597d1f362f1492722de68b3d",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_project_scaffold.py": {
+      "sha256": "b0e75a99729daf7fe015f7d8e4f94d9449054f2a84c846fee40dbaee7dfc49dd",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_public_headers.py": {
+      "sha256": "cec27b898d89ce0af1109ef1f7937d86674eb0b3b5daf97d8a7a98d0aac18af3",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_rebuild_boundaries.py": {
+      "sha256": "e712ab9aaf24eb3f30f6fae0d33113a7dd59eb0d83b3a7122f3f8afee6fd0d54",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_search_compat.py": {
+      "sha256": "df2d41388b92a92fd32f7b27d10ed3a0a93c5fb67ba877e457adfa0bb9eaeefb",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_sop.py": {
+      "sha256": "0d92eda26be9f9afb044c21cab06d72051090dd108feb10bcc3ea71b297dd9d7",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_sop_language.py": {
+      "sha256": "c35eae551920ba4e780327cb2e47c4930788484bdbfac0e8c41e8cd5f108d391",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_unsealed_cache.py": {
+      "sha256": "b6ac4f28e155a81390fbeae715db3428d094816c671cc5a84972011f8a26f734",
+      "kind": "file"
+    },
+    "plugins/project-orchestrator/tests/test_wf.py": {
+      "sha256": "52728951ac69ebf6dd1064e2deb99b621570dd39cf380222fc59026773aebe59",
+      "kind": "file"
+    },
+    "release/ACCEPTANCE.md": {
+      "sha256": "f1330041d4985f48e408f0015fd464729844756ef8e4011e113190862fd45400",
+      "kind": "file"
+    },
+    "release/VERSIONING.md": {
+      "sha256": "2a3cc925acfe1c44c35f2b2356e5a99899b42debed854314e2f573bbe4d0d7e7",
+      "kind": "file"
+    },
+    "release/acceptance/extract_blocks.py": {
+      "sha256": "a10e913206d1062176385e2a566b77837c569f4acb1a5376bbc685c33c95b89b",
+      "kind": "file"
+    },
+    "release/acceptance/mkfixture.py": {
+      "sha256": "0324cb2ad6c5ecfbab03eb3c99d7c064d1eae22cd17003161c95da57b518a518",
+      "kind": "file"
+    },
+    "release/verify/README.md": {
+      "sha256": "5b97733285bd064676dc72bda125632867f77bb5e5b5ae375a9c8f2b848ac0b0",
+      "kind": "file"
+    },
+    "release/verify/_common.py": {
+      "sha256": "08494695b76a40d10f6f2dd98391aee4a77ab7f656a11e2ded56723e9fc83061",
+      "kind": "file"
+    },
+    "release/verify/compare_runs.py": {
+      "sha256": "276de0fe38229f3f5f57717a1492e12d5addda3d3128765a1a1e609209dfff9e",
+      "kind": "file"
+    },
+    "release/verify/manifests/compare_runs.json": {
+      "sha256": "87dc3e1038df4e17bdfc24a5f701f986b4607d11745ddd54a07c0a9e05ccc47c",
+      "kind": "file"
+    },
+    "release/verify/payload_compare.py": {
+      "sha256": "4d3af2854da795b6b7a52a19488b611adb70e0cc183a0f92f7bc1e0af74435ca",
+      "kind": "file"
+    },
+    "release/verify/tag_matrix.py": {
+      "sha256": "0e35845762dba8335d9d25db423f588f21ddc55b648065f4404f25faa5e5b881",
+      "kind": "file"
+    },
+    "scripts/attach_release.py": {
+      "sha256": "2605d94fe6a58ea882c74f7a536179214cdefd1de266c3c95d5206a56f1da935",
+      "kind": "file"
+    },
+    "scripts/bootstrap_and_init.py": {
+      "sha256": "f17bb5fc38810f42cbf0f53b1aaa784cdbbfb1272da2349f6f875c0a8cbd688f",
+      "kind": "file"
+    },
+    "scripts/ci_gate.py": {
+      "sha256": "d8b5d8a9c25144573088f25eed8e057aa9bb682146bd809c6912a3d2d1cd10d2",
+      "kind": "file"
+    },
+    "scripts/native_contracts.py": {
+      "sha256": "8bb37a2257f05ddb34c5e193090160e8c3fe610873b0ba4c79ba335ba2ccbcdb",
+      "kind": "file"
+    },
+    "scripts/promote_check.py": {
+      "sha256": "d850b0bf08ad4681d7bdb79f5e4cca3e98bad6109ca5553297bc74faa562b94c",
+      "kind": "file"
+    },
+    "scripts/release_interfaces.py": {
+      "sha256": "f4d65dc3ffef2c7441fbc314c8f0d2db6a4d4afac556c6a35b59fea9587bfd49",
+      "kind": "file"
+    },
+    "scripts/release_meta.py": {
+      "sha256": "3f99cc06d8dd57a36fa997435875a056902d240cb9045e2e7456cd1e37e5626b",
+      "kind": "file"
+    },
+    "scripts/release_model.py": {
+      "sha256": "78d37323e09b85b64e178c73196438df6f3e617e53bf1113edd59fc7f0813e1e",
+      "kind": "file"
+    },
+    "scripts/release_notes.py": {
+      "sha256": "4285cbf1b5c0f3c8c9c87977563856d0a3a9950a388f1936a1302c3ba5a02198",
+      "kind": "file"
+    },
+    "scripts/release_workflow.py": {
+      "sha256": "4e0d7a6888c8d8e74e3ebfc2f3e8fbb6224891f42ca5df7d01d98270dd67c27a",
+      "kind": "file"
+    },
+    "scripts/validate_release.py": {
+      "sha256": "6324fc7d4d666093d73b99a7be0cc743305cb84949bafae850bf472861d09db1",
+      "kind": "file"
+    },
+    "tests/hermetic_env.py": {
+      "sha256": "a2267eaf8df6b03ab18ce58058298c821c4d18bae0b79988c8a2c7a3fa87631b",
+      "kind": "file"
+    },
+    "tests/i18n-policy.json": {
+      "sha256": "611c1b74bb91fa485436eacc1d201079ba57e1307a93ca98a0462462d1b8611c",
+      "kind": "file"
+    },
+    "tests/i18n_catalog.py": {
+      "sha256": "842f10fcb9182db11421720c0021b52f2aaf8356141a39af5b290f92b4bd73de",
+      "kind": "file"
+    },
+    "tests/skill-size-budget.json": {
+      "sha256": "c59bd62a513588400206b7ec92a99866cb20a42c61887aeb9ae35e671b9234e3",
+      "kind": "file"
+    },
+    "tests/test_00_hermetic_env.py": {
+      "sha256": "1055c0bd7bed200b1e0c107f533356355cb27220446b758abf5d03811475794b",
+      "kind": "file"
+    },
+    "tests/test_acceptance_extract_blocks.py": {
+      "sha256": "7bc30987c7be60e63b5ed8e9b2b3ce3b9922336c96d8e13daa49988c8430073e",
+      "kind": "file"
+    },
+    "tests/test_acceptance_fixture.py": {
+      "sha256": "54dde85b349fdf9ae8711ef6d65296e508d0d410f345ba6e79a84ccdf42c58bb",
+      "kind": "file"
+    },
+    "tests/test_bootstrap_and_init.py": {
+      "sha256": "2f9ad976ca6da11993294538aa56d8b8fb8de35e4831bebedf67d5a060e6e420",
+      "kind": "file"
+    },
+    "tests/test_ci_gate.py": {
+      "sha256": "a9c1ef6f00d817f56f3ec088b83a95f3b1146ac193992b49619aa71e22aef9ef",
+      "kind": "file"
+    },
+    "tests/test_cli_package.py": {
+      "sha256": "c0846ae0d35068074dc7a30f1fdc8edb84b9d2b0c397d96847d6f6620cfbe59c",
+      "kind": "file"
+    },
+    "tests/test_duplicated_files_sync.py": {
+      "sha256": "a4f3a1c07a9dae940eb611930c18bcb27e62ba96230e582b380a74bc728884b9",
+      "kind": "file"
+    },
+    "tests/test_i18n.py": {
+      "sha256": "bb6a1a304bb8082497d7353fb18c9a73a9610c81a48325dd9a7caa3d9f9e9680",
+      "kind": "file"
+    },
+    "tests/test_i18n_catalog_order.py": {
+      "sha256": "a349f5a0fc5fd532f5a2bae1939177e660700ae85f3eb2cea43668083f6007e7",
+      "kind": "file"
+    },
+    "tests/test_i18n_commands.py": {
+      "sha256": "4faa207aea3981ae7a2c3c8e6efa039cecdd305b33825d2dc305d6200b390ded",
+      "kind": "file"
+    },
+    "tests/test_i18n_lint.py": {
+      "sha256": "f1e80dea6d0525a76f672024851cdc6648c046dc71e1bc614d677c7aeb34d5c2",
+      "kind": "file"
+    },
+    "tests/test_i18n_plural.py": {
+      "sha256": "15d39a92278eeb82cb9212e61f723144da8617691e0dc3afa1bc428fea0b0b3a",
+      "kind": "file"
+    },
+    "tests/test_i18n_policy.py": {
+      "sha256": "7460193c59ef51ace5cc2823e0e0b37b008a92bc8b8b0f6a27444e3d33306201",
+      "kind": "file"
+    },
+    "tests/test_interface_distribution.py": {
+      "sha256": "33602ed1df4166465e87126ff95b1d293e73023a4bd60c10d4ad9f461a3cbfb0",
+      "kind": "file"
+    },
+    "tests/test_interface_history.py": {
+      "sha256": "b517de2a12a58edd5a4b34d86a71440d94584f7a3c62600f5729e39b4ba0890a",
+      "kind": "file"
+    },
+    "tests/test_migration_window_matrix.py": {
+      "sha256": "4ec08c61ad793903d09fb69f1769222244c66b1025420764246ab7d0d8143c40",
+      "kind": "file"
+    },
+    "tests/test_plugin_e2e.py": {
+      "sha256": "626e56b9fc02d7ffbfe866d30ca0231ce1243a11125379cc68ba4c1a463abbbb",
+      "kind": "file"
+    },
+    "tests/test_private_paths_sync.py": {
+      "sha256": "400383be08de137fad480842eefd080da227ce3f0252be1081a662abadcdb3c7",
+      "kind": "file"
+    },
+    "tests/test_profile_reads_guard.py": {
+      "sha256": "097d5c96264bb652f689164f8d3d626100c416b9033c5bc1eaa6bdab8b460209",
+      "kind": "file"
+    },
+    "tests/test_project_file_language.py": {
+      "sha256": "ce61d34a7ac14869cb3f23df3311e37fe073aa0f81254432680ed15c1de55966",
+      "kind": "file"
+    },
+    "tests/test_project_file_language_audit.py": {
+      "sha256": "d5ede8c7d28a9ef16e12eec9d4057636904473e23dfcf3f977f37641fd45dd4b",
+      "kind": "file"
+    },
+    "tests/test_project_launcher.py": {
+      "sha256": "0b6ef157065aebf4b98fe4de8266dfce9a1d015ae0caafd0c11719967187eb04",
+      "kind": "file"
+    },
+    "tests/test_promote_check.py": {
+      "sha256": "81acc48b84eaf059a386044320ba4215baafffaf5a27476aca71adfa5ae5e094",
+      "kind": "file"
+    },
+    "tests/test_public_metadata.py": {
+      "sha256": "e2c5b65bb100393dd407cc759af14cc1bce47548f799f352da7df601ba518e5b",
+      "kind": "file"
+    },
+    "tests/test_public_privacy.py": {
+      "sha256": "e83215e2d87105fb99a4af7b799931c0bd4fad789c364f21c720e686ac180899",
+      "kind": "file"
+    },
+    "tests/test_release_interfaces.py": {
+      "sha256": "ac6370a22b6f21c5cee47301b1463174ef7e28574332bf1c3ece367c451694df",
+      "kind": "file"
+    },
+    "tests/test_release_locale_gate.py": {
+      "sha256": "16d483c5d9c80130fe057702f33fe364b5030bf645c3d02d10a1f260c969cf3d",
+      "kind": "file"
+    },
+    "tests/test_release_meta.py": {
+      "sha256": "e952548abf5d73f50f8cb5561b24571f6e7347f9d36927d2fb8be9b40dd8dd8c",
+      "kind": "file"
+    },
+    "tests/test_release_verify.py": {
+      "sha256": "8766f0e76d99b88e60865fbadb361a063376584926f22707e5500bd9451f1655",
+      "kind": "file"
+    },
+    "tests/test_release_workflow.py": {
+      "sha256": "05b6cb3147ed4805a54e46b38a4cb52581eff2cc0a9e45c0297d8e654997e566",
+      "kind": "file"
+    },
+    "tests/test_site_release.py": {
+      "sha256": "60936c5a46b74ff33953939fcf2a148447140003f3f4af4e0cfdc9221ecd089f",
+      "kind": "file"
+    },
+    "tests/test_skill_size_budget.py": {
+      "sha256": "63923cce6a65a477c35eccf0a0a3936e2c42f6e5972864d9f6871639791b11bc",
+      "kind": "file"
+    },
+    "tests/test_validate_release.py": {
+      "sha256": "558bae0d2b5219bd72a9169d9a17e6b2ca4a47f76bff2b7a269eefcac68efc41",
+      "kind": "file"
+    }
+  }
+}
