@@ -1038,6 +1038,12 @@ def _nested_mcp_reinstalls(plan, items):
     return True
 
 
+def _build_directory():
+    # Resolve only the temporary root before creation. Keep the private child and all guarded paths literal.
+    root = Path(tempfile.gettempdir()).resolve(strict=True)
+    return tempfile.TemporaryDirectory(prefix="agent-pack-claude-", dir=root)
+
+
 def sync_project(project: Path, *, home: Path | None = None, apply: bool = False, replace: bool = False,
                  reset_overrides: bool = False, recovery_root: Path | None = None,
                  retire_skills: Iterable[str] = (), retire_plugins: Iterable[str] = (),
@@ -1054,7 +1060,7 @@ def sync_project(project: Path, *, home: Path | None = None, apply: bool = False
         raise core.AgentPackError(str(exc)) from exc
     retire_skills, retire_plugins = list(retire_skills), list(retire_plugins)
     types = normalize_only(only)
-    with tempfile.TemporaryDirectory(prefix="agent-pack-claude-") as temporary:
+    with _build_directory() as temporary:
         layout = core.load_project_layout(project)
         authority = core.inventory_project(layout.root)
         name = core._package_name(layout.root)
@@ -1638,7 +1644,7 @@ def _version_only(package, built):
 def drift(project: Path, home: Path | None = None, client: str | None = None) -> dict[str, Any]:
     home = (home or Path.home()).expanduser().resolve()
     client = _client(client)
-    with tempfile.TemporaryDirectory(prefix="agent-pack-claude-") as temporary:
+    with _build_directory() as temporary:
         layout = core.load_project_layout(project)
         name = core._package_name(layout.root)
         built = core._build_package(core.inventory_project(layout.root), name, Path(temporary), client, home)

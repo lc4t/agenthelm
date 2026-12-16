@@ -112,7 +112,9 @@ def require(valid):
 def _session(executable, deadline):
     if os.name != "posix":
         raise Failure("unsupported-platform")
-    with tempfile.TemporaryDirectory() as scratch:
+    # Use one physical path for the verified copy, cwd and the child's environment.
+    root = Path(tempfile.gettempdir()).resolve(strict=True)
+    with tempfile.TemporaryDirectory(dir=root) as scratch:
         try:
             argv = executable.argv(scratch)
             if time.monotonic() >= deadline:
