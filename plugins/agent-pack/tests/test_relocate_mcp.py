@@ -43,7 +43,7 @@ class McpBase(ScopeBase):
         state_dir = self.home / ".claude" / "agent-pack" / "state"
         state_dir.mkdir(parents=True, exist_ok=True)
         digest = mcp_write.entry_hash(entry or ENTRY)
-        state = {"schema_version": 1, "package": "proj-a", "skills": [], "mcps": {}}
+        state = {"schema_version": 1, "package": "proj-a", "project_id": claude.core.project_id(self.project), "skills": [], "mcps": {}}
         if scope == "user":
             state["mcps"] = {NAME: digest}
         else:

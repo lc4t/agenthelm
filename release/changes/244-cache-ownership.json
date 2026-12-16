@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "台账、序号和离线页写入前核对归属，保留来源不明或被替换的文件。确认新库可用后才清理旧缓存，并报告各文件处理结果。",
+    "en": "Verify ownership before updating the ledger, numbers or offline page. Preserve unknown or replaced files. Retire old caches after verifying the new ledger and report file outcomes."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

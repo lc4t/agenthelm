@@ -204,9 +204,15 @@ class AssetRegistryTests(AssetTestCase):
         subprocess.run([*git, "add", "project"], cwd=repository, check=True)
         subprocess.run([*git, "commit", "-q", "-m", "seed"], cwd=repository, check=True)
         write(self.root / f"cases/{ALPHA}/docs/report.md", "# 季度报告\n改过\n")
-        result = assets.find(self.project(), ["report"])["results"][0]
-        self.assertEqual(result["git"], "tracked+dirty")
-        self.assertEqual(assets.find(self.project(), ["orphan"])["results"][0]["git"], "tracked")
+        # The original fixture puts the cache beside the project inside this repository.
+        with self.assertRaises(assets.AssetError) as refused:
+            assets.find(self.project(), ["report"])
+        self.assertEqual(refused.exception.code, "state-unsafe")
+        self.assertFalse(self.cache.exists())
+        with tempfile.TemporaryDirectory() as external, mock.patch.dict(os.environ, {"XDG_CACHE_HOME": external}):
+            result = assets.find(self.project(), ["report"])["results"][0]
+            self.assertEqual(result["git"], "tracked+dirty")
+            self.assertEqual(assets.find(self.project(), ["orphan"])["results"][0]["git"], "tracked")
 
     def test_without_git_files_are_marked_none(self) -> None:
         with mock.patch.object(assets, "_git", return_value=None):

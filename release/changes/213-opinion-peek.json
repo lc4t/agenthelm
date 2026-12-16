@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "inbox gate 和 ask 的 --peek 及 nudge status 不再创建锁文件。并发更新或状态异常时明确提示无法判断。",
+    "en": "Inbox gate and ask peeks and nudge status no longer create lock files. They flag uncertain results during updates or when state is unreadable."
+  },
+  "changes": [
+    {
+      "scope": "opinion-manager",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    },
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

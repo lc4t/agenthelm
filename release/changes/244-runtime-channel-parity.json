@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "新版安装器从 npm 和离线发布包新建同版用户运行时时选取相同文件。已有安装仍按原摘要完整核对。",
+    "en": "Use the same files for new user runtimes installed from npm and offline bundles of the same release. Keep checking existing installations against their original digests."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "原生预览给出本次确认摘要，拒绝无效或空的显式确认。保留无摘要直接调用及其跨进程限制。",
+    "en": "Show how to confirm the reviewed native preview and reject invalid or null confirmations. Direct calls without a digest still cannot verify a previous preview."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

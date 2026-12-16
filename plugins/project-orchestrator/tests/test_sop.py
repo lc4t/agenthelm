@@ -334,14 +334,16 @@ class PreflightTests(SopTestCase):
         self.assertEqual({states[name] for name in ("no_such_module_xyz", "no-such-skill", "no-such-server", "本地模型已下载")}, {"unknown"})
         self.assertEqual(code, 1)
 
-    def test_project_skill_and_mcp_are_found(self) -> None:
+    def test_project_skill_and_empty_mcp_do_not_prove_readiness(self) -> None:
         skill = self.root / ".agents" / "skills" / "my-skill"
         skill.mkdir(parents=True)
         (skill / "SKILL.md").write_text("---\nname: my-skill\n---\n", encoding="utf-8")
         (self.root / ".agents" / "mcp.json").write_text(json.dumps({"mcpServers": {"my-server": {}}}), encoding="utf-8")
         self.setup_requirements("- 技能：my-skill\n- MCP：my-server")
         code, report = self.preflight()
-        self.assertEqual(code, 0, report)
+        self.assertEqual(code, 1, report)
+        self.assertFalse(report["ready"])
+        self.assertEqual([item["status"] for item in report["requires"]], ["unknown", "unknown"])
 
     def test_path_requirement_resolves_relative_to_the_project(self) -> None:
         (self.root / "models").mkdir()
@@ -425,6 +427,23 @@ class ExecutionTests(SopTestCase):
         self.make_active()
         _, ran = self.run_sop("run", "video-to-transcript", "--apply")
         return ran["case_id"]
+
+    def test_case_authority_includes_steps_and_private_confirmation(self):
+        case_id = self.start()
+        path = self.root / "cases" / case_id / "CASE.md"
+        before = path.read_bytes()
+        (self.root / "private").mkdir()
+        for case_config, entry in (({"command": ["owner"]}, {}),
+                                   ({}, {"items": {"command": ["adapter"], "write": False}}),
+                                   ({}, {"items": {"command": ["adapter"], "write": True}})):
+            self.write_profile({"mode": "case-workspace", "case": case_config}, {"entry": entry})
+            for command in (["step", case_id, "1", "--done"], ["confirm-read", case_id, "private/doc"],
+                            ["run", "video-to-transcript"]):
+                for flags in ([], ["--apply"]):
+                    code, result = self.run_sop(*command, *flags)
+                    self.assertEqual(code, 4, result)
+                    self.assertEqual(path.read_bytes(), before)
+            self.assertEqual(self.run_sop("status", case_id)[0], 1)
 
     def test_step_updates_checklist_log_artifacts_and_next_action(self) -> None:
         case_id = self.start()

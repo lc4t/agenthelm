@@ -121,11 +121,13 @@ class HookRunTests(unittest.TestCase):
             calls.append(arguments[:2])
             if arguments[:2] == ("inbox", "gate"):
                 return {"allowed": True}
+            if arguments[:2] == ("inbox", "present"):
+                return {"ok": True, "marked": ["id-1"], "candidates": [{"id": "id-1", "session": "c-1"}]}
             if "markdown" in arguments:
                 return "- an item\n"
             return {"ok": True}
 
-        (self.project / ".opinion" / "inbox.json").write_text(json.dumps({"c-1": "x"}), encoding="utf-8")
+        (self.project / ".opinion" / "inbox.json").write_text(json.dumps({"candidates": {"id-1": {"session": "c-1"}}}), encoding="utf-8")
         config = {"agy": "always"}
         user = self.home / ".config" / "agenthelm" / "config.json"
         user.parent.mkdir(parents=True)

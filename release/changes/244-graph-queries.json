@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "新增离线关系图概览、检索、邻域、溯源和最短路径查询。默认隐藏私密元数据，收紧策略后阻止复用旧查找序号。",
+    "en": "Add offline graph overview, search, neighbors, lineage and shortest paths. Hide private metadata by default and invalidate result numbers when access rules tighten."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "minor",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

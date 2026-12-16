@@ -15,7 +15,6 @@
 """
 from __future__ import annotations
 
-import importlib.util
 import json
 import subprocess
 import sys
@@ -24,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 import assets
+import project_graph
 from project_base import DEFAULT_LAUNCHER, LAUNCHER_RE, EntryError
 from i18n_orchestrator import _, N_  # noqa: E402
 from i18n_orchestrator import _  # noqa: E402
@@ -36,11 +36,9 @@ def _iso(seconds: float | None) -> str:
 
 
 def runtime_module(host: Any) -> Any:
-    path = Path(host.__file__).resolve().parent / "agenthelm_runtime.py"
-    spec = importlib.util.spec_from_file_location("agenthelm_runtime", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)  # type: ignore[union-attr]
-    return module
+    if not callable(getattr(host, "checked_runtime", None)):
+        raise EntryError(_("宿主无法核实运行时切换能力。保留当前安装，用完整新版 agent-pack 重新预览。"), "runtime-incompatible")
+    return host.checked_runtime()
 
 
 # ---------------------------------------------------------------- check
@@ -147,6 +145,28 @@ def check_updates(provider: Any, findings: list[dict], ok: list[str]) -> dict:
         provider._report = None
         _check_runtime(provider, env, None, findings, ok, machine)
         return {"status": "offline", "cached_at": ""}
+    if hasattr(host, "add_diagnostics"):
+        host.add_diagnostics(env, provider.root, report)
+        if not provider.offline and hasattr(host, "DEFAULT_LATEST_URLS"):
+            try:
+                from agenthelm_marketplace import add_pin, describe
+            except ImportError:
+                pass  # older host
+            else:
+                add_pin(env, report, host.DEFAULT_LATEST_URLS)
+                for client, state in report["install_state"]["clients"].items():
+                    if pin := state.get("market_pin"):
+                        findings.append({"id": f"market-pin-{client}", "level": "suggest", "area": _("插件"),
+                                         "title": _("市场固定在旧标签"), "reason": describe(pin),
+                                         "impact": _("刷新可能无法达到目标版本"),
+                                         "next": [{"label": pin["next"], "action": ""}]})
+        capability = report.get("capability_doctor") or {}
+        for key in ("issues", "warnings"):
+            for i, message in enumerate(capability.get(key, [])):
+                findings.append({"id": f"capability-{key}-{i}", "level": "suggest" if key == "issues" else "info",
+                                 "area": _("插件"), "title": _("能力声明检查"), "reason": message,
+                                 "impact": _("只读诊断，未验证会话状态"),
+                                 "next": [{"label": _("运行 agenthelm check 查看"), "action": ""}]})
     provider._report = report
     origin = report["latest"]["source"]
     if origin.get("stale") or (provider.offline and origin.get("cached")):
@@ -166,13 +186,13 @@ def _plugin_findings(provider: Any, env: Any, report: dict, findings: list[dict]
     behind = [item for item in plugins if item["status"] == "behind"]
     if behind:
         breaking = [item for item in behind if item["breaking"]]
-        details = _("；").join(_("{0} {1} → {2}（{3}）").format(item['plugin'], item['version'], item['latest'], _(CLIENT_LABEL[item['client']]))
+        details = _("；").join(_("{0} {1} → {2}（{3}）").format(item['plugin'], item['version'], item['latest'], _(CLIENT_LABEL.get(item['client'], item['client'])))
                            for item in behind)
         findings.append({"id": "update-plugins", "level": "update", "area": _("插件"),
                          "title": _("{0} 个插件有新版本").format(len(behind)) + (_("（含不兼容变更）") if breaking else ""),
                          "reason": details, "impact": _("只影响 AI 客户端里的插件；不更新也能继续使用本菜单"),
                          "next": [{"label": _("查看更新内容与迁移说明，再决定是否更新"), "action": "fix:update-plugins"}]})
-    elif plugins:
+    elif plugins and all(item["status"] in ("current", "ahead") for item in plugins):
         ok.append(_("客户端插件（最新）"))
     if not plugins:
         # Clients the user chose to ignore are not offered an install; an older host has no active_clients.
@@ -193,7 +213,15 @@ def _plugin_findings(provider: Any, env: Any, report: dict, findings: list[dict]
         findings.append({"id": "legacy", "level": "suggest", "area": _("插件"), "title": _("有旧方式安装待迁移"),
                          "reason": _("旧的复制 + 软链安装与市场安装并存会重复"), "impact": _("Agent 里可能看到重复的 Skill"),
                          "next": [{"label": _("运行 agenthelm migrate --install 预览迁移"), "action": ""}]})
-    issues = host.doctor(env, report)["issues"]
+    diagnostics = report.get("diagnostics")
+    if diagnostics is None:
+        diagnostics = host.doctor(env, report)
+    issues = diagnostics["issues"]
+    if diagnostics.get("ok", True) is None:
+        findings.append({"id": "diagnostics-unknown", "level": "unavailable", "area": _("插件"),
+                         "title": _("插件诊断不完整"), "reason": _("无法确认安装状态"),
+                         "impact": _("只读诊断，未验证会话状态"),
+                         "next": [{"label": _("运行 agenthelm check 查看"), "action": ""}]})
     skewed = [issue for issue in issues if issue["issue"] == "version-skew"]
     for issue in issues:
         if issue["issue"] in ("version-skew", "duplicate", "incomplete"):
@@ -201,7 +229,7 @@ def _plugin_findings(provider: Any, env: Any, report: dict, findings: list[dict]
                      "incomplete": _("插件没有装全")}[issue["issue"]]
             entry = {"id": f"doctor-{issue['issue']}", "level": "suggest", "area": _("插件"), "title": title,
                      "reason": issue["detail"], "impact": _("只影响 AI Agent 使用"),
-                     "next": [{"label": _("运行 agenthelm doctor 查看"), "action": ""}]}
+                     "next": [{"label": _("运行 agenthelm check 查看"), "action": ""}]}
             if issue["issue"] == "version-skew" and len(skewed) > 1:
                 # 多个插件各有一条：id 带插件名保持唯一，文本默认合并为一行（--details 逐项）。
                 entry["id"] += f":{issue['plugin']}"
@@ -248,7 +276,12 @@ def _opinion_findings(report: dict, findings: list[dict], ok: list[str]) -> None
 
 def _check_runtime(provider: Any, env: Any, latest: dict | None, findings: list[dict], ok: list[str],
                    machine: dict | None = None) -> None:
-    runtime = runtime_module(provider.host)
+    runtime = provider.host.runtime_for_report() if hasattr(provider.host, "runtime_for_report") else None
+    if runtime is None:
+        findings.append({"id": "runtime-incompatible", "level": "unavailable", "area": _("运行时"),
+                         "title": _("无法检查运行时"), "reason": _("宿主无法核实运行时切换能力。保留当前安装，用完整新版 agent-pack 重新预览。"),
+                         "impact": _("不影响找资料、看进展等日常功能"), "next": []})
+        return
     data = runtime.report(env, latest)
     active = data["current"]
     if active is None:
@@ -290,7 +323,9 @@ def available_ids(provider: Any) -> list[str]:
 
 
 def plan(provider: Any, ids: list[str], choices: dict[str, str]) -> dict:
-    offered = available_ids(provider)
+    # An explicit ledger preview needs only the cache location. Health may refresh
+    # the ledger, run project adapters, or contact update sources.
+    offered = [] if ids == ["rebuild-index"] else available_ids(provider)
     chosen = ids or offered
     unknown = [fix_id for fix_id in chosen if fix_id not in FIXES]
     if unknown:
@@ -314,7 +349,10 @@ def _need_host(provider: Any, fix_id: str, title: str) -> dict | None:
 
 def _plan_step(provider: Any, fix_id: str, choices: dict[str, str]) -> dict:
     if fix_id == "rebuild-index":
-        state_dir = provider.assets_project().state_dir()
+        try:
+            state_dir = provider.assets_project().state_dir()
+        except (assets.AssetError, OSError) as exc:
+            raise EntryError(_("图索引不可用，请检查配置和台账状态"), "unavailable") from exc
         return _step(fix_id, _("重建资料索引"), changes=[_("按当前文件重新登记资料、版本与引用")],
                      writes=[{"path": str(state_dir), "scope": _("用户缓存（不改项目文件）")}],
                      recovery=_("不涉及项目文件；索引可随时再次重建"), verify=_("重新读取索引状态"))
@@ -336,10 +374,11 @@ def _plan_step(provider: Any, fix_id: str, choices: dict[str, str]) -> dict:
         return _step(fix_id, fix_id, blocked=_("版本信息不可用（离线且没有缓存）：联网后重新检查"))
     if fix_id == "update-plugins":
         steps = host.update_steps(env, report, None, None, env.home, [], [], None, "plugins")
-        behind = [item for item in report["plugins"] if item["status"] == "behind"]
+        behind = [item for item in report["plugins"] if item["status"] == "behind" and item["client"] != "legacy"]
         # 同一插件同一版本的迁移说明在每个客户端下都一样：只列一次（JSON 的逐客户端明细在 check 里不变）。
         changes = list(dict.fromkeys(_("{0} → {1}：{2}").format(item['plugin'], step['to'], step['summary'])
                                      for item in behind for step in item["steps"]))
+        changes.extend(step.note for step in steps if getattr(step, "market_pin", None) and step.note)
         actions = list(dict.fromkeys(action for item in behind for step in item["steps"] for action in step["actions"]))
         blocked = next((step.blocked for step in steps if step.blocked), "") or \
             (_("当前离线：需要联网，只能预览") if provider.offline else "")
@@ -843,15 +882,20 @@ def apply(provider: Any, planned: dict, choices: dict[str, str]) -> dict:
                      "_recovery": step["payload"].get("recovery", "")}
         if step["id"] == "add-entry":
             effective["entry-name"] = step["payload"]["name"]
-        fresh = _plan_step(provider, step["id"], effective)
-        if [w["path"] for w in fresh["writes"]] != [w["path"] for w in step["writes"]]:
-            results.append({"id": step["id"], "status": "skipped",
-                            "detail": _("预览之后情况有变化（写入范围不同），没有执行：请重新预览")})
-            continue
         try:
+            fresh = _plan_step(provider, step["id"], effective)
+            if [w["path"] for w in fresh["writes"]] != [w["path"] for w in step["writes"]]:
+                results.append({"id": step["id"], "status": "skipped",
+                                "detail": _("预览之后情况有变化（写入范围不同），没有执行：请重新预览")})
+                continue
             results.append(_apply_step(provider, fresh, effective))
         except EntryError as exc:
-            results.append({"id": step["id"], "status": "failed", "detail": str(exc)})
+            if step["id"] == "rebuild-index" and not hasattr(exc, "migration"):
+                assets.discard_stale(provider.root)
+                if effective.get("_private_mode"):
+                    exc = project_graph.build_error(effective["_private_mode"], {}, exc)
+            results.append({"id": step["id"], "status": "failed", "detail": str(exc),
+                            **getattr(exc, "migration", {})})
             break
     provider._health = None
     return {"results": results, "simulated": False}
@@ -882,14 +926,55 @@ def _apply_scaffold(provider: Any, step: dict, choices: dict[str, str], base: di
             "recovery": payload["recovery"] if fix_id == "profile" and accepted else _("只新建文件，无需备份")}
 
 
+def _verified_updates(host, before, outcome, after, base):
+    """Require both the per-step readback and the refreshed install report for every requested target."""
+    targets = {(item["client"], item["plugin"], item["latest"]) for item in before["plugins"]
+               if item["status"] == "behind" and item["client"] != "legacy"}
+    confirmed = set()
+    ok = (bool(targets) and after.get("ok") is True and host.step_outcome_ok(outcome, blockers=True))
+    evidence, lines = [], []
+    for step in outcome:
+        client, status = step.get("client"), step["status"]
+        if step.get("untouched") and status == "skipped":
+            continue
+        if status != "applied" or step.get("ok") is False:
+            ok = False
+        changes = []
+        lines.append(f"{client} {status}")
+        for item in step.get("changes", []):
+            name, goal, actual = item["plugin"], item.get("target"), item.get("after")
+            if goal and actual and (goal == actual or host.is_newer(actual, goal)):
+                confirmed.add((client, name, goal))
+            else:
+                ok = False
+            changes.append({key: item.get(key) for key in ("plugin", "before", "after", "target")})
+            lines.append(f"{name} {item.get('before') or '?'} → {actual or '?'} / {goal or '?'}")
+        evidence.append({"client": client, "status": status, "changes": changes})
+        if step.get("market_pin") and step.get("next"):
+            lines.append(step["next"])
+    installed = after.get("plugins", [])
+    for client, name, goal in sorted(targets):
+        rows = [item for item in installed if (item["client"], item["plugin"]) == (client, name)
+                and item.get("status") != "dev"]
+        if ((client, name, goal) not in confirmed or not rows or any(
+                row.get("status") not in ("current", "ahead") or not row.get("version")
+                or (row["version"] != goal and not host.is_newer(row["version"], goal)) for row in rows)):
+            ok = False
+            lines.append(_("{0} 的 {1} 未确认达到 {2}").format(client, name, goal))
+    summary = _("已核对所选目标版本") if ok else _("更新未全部确认，请逐项核对版本与市场来源")
+    return {**base, "status": "applied" if ok else "failed", "ok": ok, "steps": evidence,
+            "written": base["written"] if ok else [], "detail": summary, "verify": "\n".join([summary, *lines] if ok else lines)}
+
+
 def _apply_step(provider: Any, step: dict, choices: dict[str, str]) -> dict:
     fix_id = step["id"]
     base = {"id": fix_id, "status": "applied", "written": [w["path"] for w in step["writes"]], "kept": [],
             "accepted": [], "recovery": step["recovery"]}
     if fix_id == "rebuild-index":
-        result = assets.rebuild(provider.assets_project(), force=True)
-        state = assets.status(provider.assets_project())
-        return {**base, "verify": _("索引{0}，{1} 个文件").format(_('最新') if state['status'] == 'fresh' else _('状态：') + state['status'], result['file_count'])}
+        result = project_graph.rebuild(provider.assets_project(), choices.get("_private_mode"))
+        verification = [_("索引{0}，{1} 个文件").format(_("最新"), result["file_count"]),
+                        project_graph.mode_label(result["private_mode"]), project_graph.migration_notice(result)]
+        return {**base, **project_graph.migration_fields(result), "verify": " · ".join(filter(None, verification))}
     if fix_id in ("add-skeleton", "profile", "repair-lock"):
         try:
             return _apply_scaffold(provider, step, choices, base)
@@ -912,23 +997,23 @@ def _apply_step(provider: Any, step: dict, choices: dict[str, str]) -> dict:
             with tempfile.TemporaryDirectory(prefix="agenthelm-runtime-") as temporary:
                 latest, latest_origin = host.load_latest(env, None, max_age=0)
                 root = host.release_source(latest, Path(temporary))
-                planned = runtime.plan(env, root, _("GitHub Release（已核对摘要）"))
-                result = runtime.apply(env, planned, root)
+                planned = runtime_module(host).plan(env, root, _("GitHub Release（已核对摘要）"))
+                result = runtime_module(host).apply(env, planned, root)
                 result = {**result, "verify": _("{0}；{1}").format(result['verify'], host.origin_line(latest_origin))}
         else:
             planned = step["payload"]["plan"]
-            result = runtime.apply(env, planned, runtime.bundled_root())
+            root = runtime.bundled_root()
+            result = runtime_module(host).apply(env, planned, root)
         return {**base, "verify": result["verify"],
                 "recovery": result["rollback"] or step["recovery"], "status": "applied" if result["ok"] else "failed"}
     if fix_id == "update-plugins":
         steps = host.update_steps(env, provider._report, None, None, env.home, [], [], None, "plugins")
-        outcome = host.execute_steps(steps, apply=True, recovery_root=None, child_env=env.child_environment())
-        failed = [item for item in outcome if item["status"] == "failed"]
-        after = host.run_check(env, provider.root, max_age=0)
-        behind = [item for item in after["plugins"] if item["status"] == "behind"]
-        return {**base, "status": "failed" if failed else "applied",
-                "detail": failed[0].get("output", "") if failed else "",
-                "verify": _("重新检查：") + (_("全部为最新") if not behind else _("仍有 {0} 个落后").format(len(behind)))}
+        outcome = host.execute_steps(steps, apply=True, recovery_root=None, child_env=env.child_environment(), env=env)
+        try:
+            after = host.run_check(env, provider.root, max_age=0)
+        except (host.CheckError, OSError, ValueError):
+            after = {}
+        return _verified_updates(host, provider._report, outcome, after, base)
     # update-content
     custom = {item["path"] for item in step["custom"]}
     merge, pick = _choice_list(choices, "_merge"), _choice_list(choices, "_pick")

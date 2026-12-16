@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "在调用和切换前检查原生接口与收据格式，保留独立查询。升级和恢复步骤见 agent-pack/references/native-interfaces.md。",
+    "en": "Check native contracts and receipt formats before native operations and guard runtime switches. See agent-pack/references/native-interfaces.en.md for upgrades and recovery."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [
+        "agent-pack/references/native-interfaces.md (English: native-interfaces.en.md)"
+      ],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    },
+    {
+      "scope": "suite",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

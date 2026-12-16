@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "显式 check 汇总安装和项目能力诊断。agenthelm doctor 暂时保留并提示改用 check。新增只读 routes check，按项目、客户端和来源核对 Opinion 的 Skill 引用。",
+    "en": "Explicit check includes installation and project capability diagnostics. The deprecated agenthelm doctor alias still works. Read-only routes check verifies Opinion Skill references by project, client and source."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "minor",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "advisory",
+      "template_changes": [],
+      "contracts": []
+    },
+    {
+      "scope": "opinion-manager",
+      "level": "minor",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "off",
+      "template_changes": [],
+      "contracts": []
+    },
+    {
+      "scope": "project-orchestrator",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "advisory",
+      "template_changes": [],
+      "contracts": []
+    },
+    {
+      "scope": "suite",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "advisory",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

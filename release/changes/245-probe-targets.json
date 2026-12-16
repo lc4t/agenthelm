@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "单入口工具检测增加离线目标摘要确认、受限 stdio 参数和公开 HTTPS 端点，支持按需展开筛查后的说明及读取 Claude Agent SDK 状态样例。外部记录标为未核验。",
+    "en": "Confirm a reviewed target digest for bounded stdio arguments or public HTTPS discovery. Show screened descriptions on request and read selected Claude Agent SDK observations as unverified imports."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "minor",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "off",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

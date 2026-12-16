@@ -138,6 +138,97 @@ class ConfirmTests(unittest.TestCase):
         self.assertIsNone(self.stop("c1", enabled, client="cursor", status="completed"), "每会话上限")
 
     # -- status
+    def test_status_reads_without_writing_even_with_no_locks_or_read_only_files(self) -> None:
+        self.capture("规则一", "s1")
+        directory = self.project / ".opinion"
+        (directory / ".inbox.lock").unlink()
+        base = self.home.parent
+        # Block open-for-write and transient filesystem operations in the parent and manager subprocesses.
+        (base / "sitecustomize.py").write_text("""
+import os, sys
+def no_writes(event, args):
+    writing = event == "open" and args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND)
+    if writing or event in ("os.mkdir", "os.rename", "os.remove", "os.rmdir", "os.chmod"):
+        raise PermissionError("write during status")
+sys.addaudithook(no_writes)
+""", encoding="utf-8")
+        def tree():
+            return {p: (p.stat().st_ino, p.stat().st_mtime_ns, p.stat().st_ctime_ns, p.read_bytes() if p.is_file() else None)
+                    for p in (base, *base.rglob("*"))}
+
+        for locked in (False, True):
+            if locked:
+                for name in (".ask.lock", ".inbox.lock"):
+                    (directory / name).write_bytes(b"keep")
+                (directory / "ask-state.json").write_text('{"sessions": {}}', encoding="utf-8")
+            for path in directory.iterdir():
+                path.chmod(0o444)
+            directory.chmod(0o555)
+            try:
+                before = tree()
+                result = subprocess.run([sys.executable, str(self.manager), "nudge", "status", "--project", str(self.project), "--output", "json"],
+                                        env={**os.environ, "HOME": str(self.home), "PYTHONPATH": str(base), "PYTHONDONTWRITEBYTECODE": "1"},
+                                        text=True, capture_output=True, check=True, timeout=20)
+                status = json.loads(result.stdout)
+                self.assertEqual(status["summary"]["pending"], 1)
+                self.assertTrue(status["ask_gate"]["allowed"])
+                self.assertEqual(status["warnings"], [])
+                self.assertEqual(tree(), before)
+            finally:
+                directory.chmod(0o755)
+
+    def test_status_warns_on_damaged_gate_or_concurrent_change(self) -> None:
+        import argparse
+        self.capture("规则一", "s1")
+        state = self.project / ".opinion/ask-state.json"
+        state.write_text("{broken", encoding="utf-8")
+        args = argparse.Namespace(home=self.home, project=self.project)
+        damaged = nudge.status(args, agenthelm)
+        self.assertNotIn("ask_gate", damaged)
+        self.assertIn("ask-state.json", damaged["warnings"][0])
+        state.unlink()
+        collect = nudge.collect
+
+        def changing(*arguments):
+            old = collect(*arguments)
+            self.capture("另一条", "s2")
+            return old
+
+        with mock.patch.object(nudge, "collect", changing):
+            unstable = nudge.status(args, agenthelm)
+        self.assertNotIn("summary", unstable)
+        self.assertNotIn("ask_gate", unstable)
+        self.assertIn("无法判断", unstable["warnings"][0])
+        self.assertEqual(nudge.status(args, agenthelm)["summary"]["pending"], 2)
+
+    def test_changed_listing_is_silent_and_does_not_spend_the_gate(self) -> None:
+        self.capture("原文", "s1")
+        run = nudge.run_manager
+
+        def changing(manager, *args, **kwargs):
+            result = run(manager, *args, **kwargs)
+            if args[:2] == ("inbox", "list"):
+                self.capture("另一条", "s1")
+            return result
+
+        with mock.patch.object(nudge, "run_manager", changing):
+            self.assertIsNone(self.stop("s1"))
+        self.assertFalse((self.project / ".opinion/ask-state.json").exists())
+        request = self.stop("s1")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("原文的完整规则", request)
+        self.assertIn("另一条的完整规则", request)
+
+    def test_cursor_followups_do_not_prompt_again_or_mark_new_candidates(self) -> None:
+        config = merged(stop_prompt={"cursor": "on-completion"}, prompt_cooldown_hours=0)
+        self.capture("首条", "s1")
+        first = self.stop("s1", config, client="cursor", status="completed")
+        self.assertIn("--apply --shown", first["followup_message"])
+        for extra in ("补充甲", "补充乙"):
+            self.capture(extra, "s1")
+            self.assertIsNone(self.stop("s1", config, client="cursor", status="completed"))
+        data = json.loads((self.project / ".opinion/inbox.json").read_text(encoding="utf-8"))
+        self.assertEqual([item["presented"] for item in data["candidates"].values()], [1, 0, 0])
+
     def test_status_shows_the_effective_mode_and_cooldown(self) -> None:
         config_file = self.home / ".config" / "agenthelm" / "config.json"
         config_file.parent.mkdir(parents=True)

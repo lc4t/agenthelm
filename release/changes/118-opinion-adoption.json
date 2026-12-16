@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "修正 formal 候选后续步骤，统一 Skill 和提醒中的采纳确认流程。试行过期后需重新展示确认。",
+    "en": "Correct next steps for formal candidates and align Skill and hook guidance on explicit adoption. Expired trials require fresh review."
+  },
+  "changes": [
+    {
+      "scope": "opinion-manager",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    },
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

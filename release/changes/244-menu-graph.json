@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "菜单可选择台账收录范围、重建并查询或导出脱敏图谱，校验查找序号并按完整计数巡检。",
+    "en": "Select indexing scope, rebuild, query and export a redacted graph from the menu. Validate result numbers and use full audit counts."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "minor",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "off",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

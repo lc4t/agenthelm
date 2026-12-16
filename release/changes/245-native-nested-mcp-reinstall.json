@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "同名项目共用 Claude 收据时，原项目核实身份后，另一项目可在原存储重装其子记录中缺失的旧版未决 MCP。重装仍需明确授权，同批替换冲突仍须确认计划摘要。",
+    "en": "After identity review of the original Claude project, a same-named project can again reinstall missing legacy MCP entries listed in its own nested receipt. Reinstallation in the recorded store requires explicit permission. Conflict replacements in the batch still require the reviewed plan digest."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

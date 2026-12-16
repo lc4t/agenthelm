@@ -16,7 +16,6 @@ A copy whose evidence is ``unknown`` is read-only: it can never be retired. Grou
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -31,8 +30,9 @@ if str(RUNTIME_DIR) not in sys.path:
     sys.path.insert(0, str(RUNTIME_DIR))
 import agent_pack_desktop as desktop  # noqa: E402
 import agent_pack_ext_common as ext  # noqa: E402
+import agent_pack_guard as guard
+import agent_pack_static_inventory as static
 import agent_pack_inventory as inv  # noqa: E402
-import agent_pack_mcp_move as mcp_write  # noqa: E402
 import agent_pack_reach as reach  # noqa: E402
 from i18n_agent_pack import _, N_  # noqa: E402
 
@@ -82,7 +82,27 @@ def list_groups(report: dict) -> list[dict]:
 
 
 def members_digest(group: dict) -> str:
-    return hashlib.sha256(ext.canonical(sorted(item["ref"] for item in group["members"])).encode("utf-8")).hexdigest()[:16]
+    return guard.digest([group.get("project"), sorted((item["ref"], item.get("content_sha256"),
+                         item.get("fingerprint"), item.get("revision")) for item in group["members"])])
+
+
+def observed_groups(report, home, project):
+    groups = list_groups(report)
+    snapshot = static.observe_projects(home, [project])
+    for group in groups:
+        group["project"] = snapshot["projects"][0]["project_id"]
+        for item in group["members"]:
+            try:
+                item["revision"] = static.resolve_ref(snapshot, item["ref"])["revision"]
+            except ValueError:
+                item["revision"] = None
+    return groups
+
+
+def valid_decisions(data):
+    return (isinstance(data, dict) and data.get("schema_version") == DECISIONS_SCHEMA
+            and isinstance(data.get("decisions"), dict)
+            and all(isinstance(entry, dict) for entry in data["decisions"].values()))
 
 
 def read_decisions(home: Path) -> dict:
@@ -91,7 +111,7 @@ def read_decisions(home: Path) -> dict:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {"schema_version": DECISIONS_SCHEMA, "decisions": {}}
-    if not isinstance(data, dict) or not isinstance(data.get("decisions"), dict):
+    if not valid_decisions(data):
         return {"schema_version": DECISIONS_SCHEMA, "decisions": {}}
     return data
 
@@ -159,7 +179,8 @@ def build_plan(home: Path, project: Path, group: str, keep: str | None, retire_o
         blocks.append(ext.blocked("choose-one-disposition", _("必须且只能选一个：--keep <ref> --retire-others、--keep-all、--ignore、--unignore")))
         return _finish(plan), ctx
     plan["disposition"] = chosen[0]
-    found = next((item for item in list_groups(report) if item["id"] == group), None)
+    groups = observed_groups(report, home, project)
+    found = next((item for item in groups if item["id"] == group), None)
     if found is None:
         hint = next((item for item in report.get("mcp_hints", []) if item["id"] == group), None)
         if hint is not None:
@@ -179,6 +200,16 @@ def build_plan(home: Path, project: Path, group: str, keep: str | None, retire_o
             and found.get("target_relation") in ("different", "unknown"):
         plan["warnings"].append(ext.warning("fingerprint-collision", _("指纹相同但内容可能不是同一个服务：先确认两份的目标再处置")))
     ctx["group"] = found
+    ctx["rebuild"] = lambda: build_plan(home, project, group, keep, retire_others, keep_all, ignore,
+                                        unignore, note, recovery_override)
+    try:
+        decision = guard.capture(decisions_path(home), chosen[0] != "retire-others")
+        if decision.raw is not None and (not valid_decisions(decision.object()) or decision.object() != decisions):
+            raise guard.Changed("invalid-decisions")
+        ctx["decision_file"] = decision
+        plan["decision_guard"] = decision.token
+    except (OSError, RuntimeError, ValueError):
+        blocks.append(ext.blocked("invalid-decisions", _("决定文件异常，请先手工核对。")))
 
     if chosen[0] in ("keep-all", "ignore", "unignore"):
         _plan_decision(plan, ctx, found, chosen[0], note, decisions)
@@ -213,7 +244,8 @@ def _plan_decision(plan: dict, ctx: dict, group: dict, which: str, note: str | N
 def _plan_retire(plan: dict, ctx: dict, group: dict, keep: str | None, home: Path, project: Path) -> None:
     blocks = plan["blocked"]
     members = group["members"]
-    kept = next((item for item in members if item["ref"] == keep), None)
+    matches = [item for item in members if item["ref"] == keep]
+    kept = matches[0] if len(matches) == 1 else None
     if keep is None:
         blocks.append(ext.blocked("keep-required", _("--retire-others 需要 --keep <ref>"), candidates=[m["ref"] for m in members]))
         return
@@ -251,27 +283,58 @@ def _plan_retire(plan: dict, ctx: dict, group: dict, keep: str | None, home: Pat
             plan["warnings"].append(ext.warning("managed-origin", _("{0} 由插件管理：退役后下次同步可能又会出现").format(item["ref"]), ref=item["ref"]))
     steps.append(ext.step(f"s{len(others) + 2}", "confirm-in-client", "best-effort", client=group["client"]))
     ctx["kept_path"] = kept_real
+    try:
+        ext.check_recovery(home, project, ctx["recovery_override"])
+        ext.bind_skill_routes(plan, ctx, home, project, [item["ref"] for item in others], group["client"])
+        ctx["guards"] = {}
+        ctx["physical"] = {}
+        for item in members:
+            path = _entry_path(item, home, project)
+            if item["origin"]["type"] in ("plugin", "marketplace") or item["origin"]["kind"] == "state-record":
+                raise ext.ExtError("managed")
+            boundary = home if item["scope"] == "user" else project
+            ctx["guards"][path] = (boundary, ext.skill_guard(path, boundary, retire=item is not kept))
+            ctx["physical"][path] = path.parent.resolve(strict=True) / path.name
+        plan["write_guard"] = guard.digest([project, sorted((str(k), v) for k, v in ctx["guards"].items())])
+    except (ext.ExtError, OSError, RuntimeError, ValueError):
+        blocks.append(ext.blocked("unsafe-path", _("来源、权限或恢复路径不安全，请手工核对。")))
     _attach_impact(plan, group, others, home, project)
 
 
 def _plan_mcp(plan: dict, ctx: dict, group: dict, kept: dict, others: list[dict], home: Path, project: Path) -> None:
     """Managed copies (the project's agent-pack state owns them) are retired by the tool; the rest only get the official
     manual command, flagged as not archivable by this tool."""
+    try:
+        mcp_write = ext.checked_mcp_writer(RUNTIME_DIR)
+    except ext.ExtError as exc:
+        plan["blocked"].append(ext.blocked("native-incompatible", str(exc)))
+        return
     root, package, _layout = mcp_write._root_and_package(project)
     ctx["root"], ctx["package"], ctx["retire_items"] = root, package, []
     steps = plan["steps"]
     managed: list[dict] = []
+    files = None
+    if group["client"] in mcp_write.MCP_WRITERS:
+        files = mcp_write.bind(plan, ctx, [item["scope"] for item in others])
+        if files is None:
+            return
+        raw, error = mcp_write.read_entry(home, root, kept["scope"], kept["name"])
+        ctx["kept"] = {"op": "set", "scope": kept["scope"], "name": kept["name"], "entry": raw}
+        if error or not isinstance(raw, dict):
+            plan["blocked"].append(ext.blocked("invalid-kept", _("无法核对保留项。")))
+            return
     for item in others:
         raw, problem = (mcp_write.read_entry(home, root, item["scope"], item["name"])
                         if item["client"] in mcp_write.MCP_WRITERS else (None, "unsupported"))
-        owner = mcp_write.ownership(home, package, item["scope"], item["name"]) if raw is not None and not problem else None
-        if owner and owner["managed"] and isinstance(raw, dict):
+        if (files and not problem and isinstance(raw, dict)
+                and mcp_write.ownership(files, root, package, item["scope"], item["name"], raw)
+                and not mcp_write.generated(home, raw) and re.fullmatch(r"[\w.-]+", item["name"])
+                and group.get("target_relation") == "same"
+                and mcp_write.entry_hash(ctx["kept"]["entry"]) == mcp_write.entry_hash(raw)):
             store = mcp_write.STORE_PATH[item["scope"]]
             managed.append({"ref": item["ref"], "client": item["client"], "scope": item["scope"], "store": store,
                             "name": item["name"], "managed": True, "entry_digest": mcp_write.entry_hash(raw)[:16]})
             ctx["retire_items"].append({"scope": item["scope"], "name": item["name"], "entry": raw})
-            if owner["recorded_hash"] and owner["recorded_hash"] != mcp_write.entry_hash(raw):
-                plan["warnings"].append(ext.warning("modified-since-sync", _("{0} 自上次同步后被改过：仍按受管处理，原片段会完整存入恢复目录").format(item["ref"]), ref=item["ref"]))
         else:
             plan["manual"].append(mcp_write.manual_entry(item["ref"], item["client"], item["scope"], item["store"], item["name"]))
     if managed:
@@ -319,13 +382,18 @@ def _finish(plan: dict) -> dict:
 
 def apply_plan(plan: dict, ctx: dict) -> dict:
     home, project = ctx["home"], ctx["project"]
+    if plan["blocked"] or ext.plan_digest(plan) != plan["plan_digest"]:
+        return {"status": "refused", "written": False, "reason": "invalid-plan"}
+    fresh, ctx = ctx["rebuild"]()
+    if fresh["plan_digest"] != plan["plan_digest"]:
+        return {"status": "refused", "written": False, "reason": "stale-plan"}
     if plan["disposition"] in ("keep-all", "ignore", "unignore"):
         return _apply_decision(plan, ctx)
     if not plan["retire"]:
         return {"status": "manual-only", "written": False, "manual": plan["manual"]}
     if plan["kind"] == "mcp":
         return _apply_mcp(plan, ctx)
-    moved: list[tuple[Path, Path]] = []
+    moved: list[tuple[Path, Path, guard.Tree]] = []
     recovery: Path | None = None
     try:
         recovery = ext.new_recovery_dir(ext.recovery_base(home, ctx["recovery_override"]), f"dedupe-{plan['group']}")
@@ -335,21 +403,34 @@ def apply_plan(plan: dict, ctx: dict) -> dict:
         for item in plan["retire"]:
             report_item = next(entry for entry in ctx["group"]["members"] if entry["ref"] == item["ref"])
             path = _entry_path(report_item, home, project)
-            moved.append((ext.archive(path, recovery, "skills", item["bucket_name"]), path))
+            ctx["verify_routes"]()
+            for original, (base, token) in ctx["guards"].items():
+                if not any(ctx["physical"][original] == old for _, old, _ in moved):
+                    if ext.skill_guard(original, base) != token:
+                        raise ext.ExtError("skill-changed")
+            physical = ctx["physical"][path]
+            if path.resolve(strict=True) != physical:
+                raise ext.ExtError("source-changed")
+            guard.directories(physical, True)
+            manifest = ext.tree_manifest(physical)
+            ext.archive_skill(physical, recovery, item["bucket_name"], moved, manifest)
+        for archived, original, expected in moved:
+            expected.check(archived, moved=True)
         if not _kept_still_intact(ctx):
             raise ext.ExtError("the kept copy changed while retiring")
     except Exception as exc:  # noqa: BLE001
-        ext.rollback_moves(moved)
-        return {"status": "rolled-back", "written": False, "reason": type(exc).__name__,
-                "message": _("失败，已回滚：{0}").format(str(exc)),
-                "recovery_dir": ext.display(recovery, home, project) if recovery else None}
+        return ext.skill_failure(exc, moved, {}, home, project, recovery)
     return {"status": "applied", "written": True, "recovery_dir": ext.display(recovery, home, project),
-            "archived": [ext.display(a, home, project) for a, _o in moved],
-            "restore": [ext.restore_line(a, o, home) for a, o in moved],
+            "archived": [ext.display(a, home, project) for a, _o, _ in moved],
+            "restore": [ext.restore_line(a, o, home) for a, o, _ in moved],
             "restore_note": _("恢复：把归档目录移回原位（本版没有 restore 命令）")}
 
 
 def _apply_mcp(plan: dict, ctx: dict) -> dict:
+    try:
+        mcp_write = ext.checked_mcp_writer(RUNTIME_DIR)
+    except ext.ExtError as exc:
+        return {"status": "refused", "written": False, "reason": "native-incompatible", "message": str(exc)}
     home, project = ctx["home"], ctx["root"]
     recovery: Path | None = None
     try:
@@ -357,11 +438,9 @@ def _apply_mcp(plan: dict, ctx: dict) -> dict:
         ext.write_private_json(recovery / "dedupe.json", {
             "schema_version": ext.SCHEMA_VERSION, "group": plan["group"], "keep": plan["keep"], "plan_digest": plan["plan_digest"],
             "retired": [{"ref": item["ref"], "store": item["store"], "entry_digest": item["entry_digest"]} for item in plan["retire"]]})
-        result = mcp_write.retire_group(home, project, recovery, ctx["package"], ctx["retire_items"])
+        result = mcp_write.retire_group(home, project, recovery, ctx["files"], ctx["retire_items"], ctx["kept"])
     except Exception as exc:  # noqa: BLE001
-        return {"status": "rolled-back", "written": False, "reason": type(exc).__name__,
-                "message": _("失败，已回滚：{0}").format(str(exc)),
-                "recovery_dir": ext.display(recovery, home, project) if recovery else None}
+        return mcp_write.failed(exc, recovery, home, project)
     return {"status": "applied", "written": True, "recovery_dir": ext.display(recovery, home, project),
             "archived": [ext.display(path, home, project) for path in result["fragments"]],
             "restore": mcp_write.restore_lines(recovery, home, result["fragments"], result["edits"]),
@@ -369,13 +448,14 @@ def _apply_mcp(plan: dict, ctx: dict) -> dict:
 
 
 def _kept_still_intact(ctx: dict) -> bool:
-    return Path(ctx["kept_path"]).is_dir() and (Path(ctx["kept_path"]) / "SKILL.md").is_file()
+    return any(str(path.resolve()) == ctx["kept_path"] and ext.skill_guard(path, base) == token
+               for path, (base, token) in ctx["guards"].items())
 
 
 def _apply_decision(plan: dict, ctx: dict) -> dict:
     home = ctx["home"]
-    path = decisions_path(home)
-    data = read_decisions(home)
+    data = ctx["decisions"]
+    tx = guard.Transaction({"decisions": ctx["decision_file"]})
     decision = plan["decision"]
     try:
         if decision["decision"] is None:
@@ -387,9 +467,9 @@ def _apply_decision(plan: dict, ctx: dict) -> dict:
                 "key": group["key"], "members_digest": decision["members_digest"],
                 "at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")}
         data["schema_version"] = DECISIONS_SCHEMA
-        ext.write_private_json(path, data)
-    except OSError as exc:
-        return {"status": "failed", "written": False, "message": _("失败：{0}").format(type(exc).__name__)}
+        tx.json("decisions", data, mode=0o600)
+    except Exception as exc:
+        return guard.failure(exc, tx.rollback())
     return {"status": "applied", "written": True, "decision_file": "~/.config/agenthelm/ext-decisions.json",
             "decision": decision["decision"]}
 
@@ -401,7 +481,6 @@ ACTION_TEXT = {
     "archive-copy": N_("归档 {from} 到恢复目录（归档不是删除）"),
     "confirm-in-client": N_("下一步：重启 {client} 或重新进入项目，确认结果（工具不执行客户端命令）"),
     "manual-remove-mcp": N_("{ref}：不可由工具归档，见下面的手工命令"),
-    "retire-mcp-entry": mcp_write.ACTION_TEXT["retire-mcp-entry"],
     "drop-state": N_("从 agent-pack 的归属记录里去掉 {name}"),
     "write-decision": N_("写入决定文件 {to}（权限 0600，不含任何值）"),
     "remove-decision": N_("从决定文件 {to} 移除这个分组的决定"),
@@ -429,7 +508,8 @@ def render_text(plan: dict, applied: dict | None, command: str) -> str:
     for member in plan["members"]:
         lines.append(f"  {member['ref']}  {member['path']}  [{member['evidence']}]")
     for entry in plan["steps"]:
-        lines.append(f"  {entry['id']} [{entry['promise']}] " + _(ACTION_TEXT[entry["action"]]).format(**entry))
+        template = ACTION_TEXT.get(entry["action"]) or ext.MCP_ACTION_TEXT[entry["action"]]
+        lines.append(f"  {entry['id']} [{entry['promise']}] " + _(template).format(**entry))
     for entry in plan["manual"]:
         lines.append(_("手工（不可由工具归档）：{0}").format(entry.get("command") or entry.get("instruction")))
         if entry.get("backup"):
@@ -438,6 +518,7 @@ def render_text(plan: dict, applied: dict | None, command: str) -> str:
         if not warning["code"].startswith("impact-"):   # shown as the impact block below
             lines.append(_("注意：{0}").format(warning["message"]))
     lines.extend(reach.render_lines(plan["impact"]) if plan.get("impact") else [])
+    lines.extend(ext.route_lines(plan))
     for entry in plan["blocked"]:
         lines.append(_("已阻止 [{0}]：{1}").format(entry["code"], entry["message"]))
         for candidate in entry.get("candidates", []):
@@ -448,6 +529,8 @@ def render_text(plan: dict, applied: dict | None, command: str) -> str:
             lines.append(_("确认后执行：{0}").format(command))
     else:
         lines.append(_("结果：{0}").format(applied["status"]))
+        if applied.get("unrestored"):
+            lines.append(_("未恢复项：{0}").format(", ".join(applied["unrestored"])))
         if applied.get("message"):
             lines.append(applied["message"])
         if applied.get("recovery_dir"):
@@ -473,7 +556,7 @@ def run(args: Any, home: Path) -> int:
     home = home.expanduser().resolve()
     if args.list or args.group is None:
         report = inv.observe(home, project, None, "all", "all")
-        groups = list_groups(report)
+        groups = observed_groups(report, home, project)
         decisions = read_decisions(home)
         if args.output == "json":
             print(json.dumps({"schema_version": ext.SCHEMA_VERSION, "command": "dedupe", "mode": "list",
@@ -490,7 +573,7 @@ def run(args: Any, home: Path) -> int:
     plan, ctx = build_plan(home, project, args.group, args.keep, args.retire_others, args.keep_all, args.ignore,
                            args.unignore, args.note, getattr(args, "recovery_root", None))
     command = _command_text(args, plan)
-    plan["next"] = {"apply": command}
+    plan["next"] = {"apply": None if any(b["code"] == "native-incompatible" for b in plan["blocked"]) else command}
     applied = None
     code = 1 if plan["blocked"] else 0
     if args.apply:

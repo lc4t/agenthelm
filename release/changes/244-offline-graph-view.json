@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "新增 project graph view，从完整默认快照生成项目外单文件离线图。中英文详情说明关系和依据，分别显示筛选命中量、折叠后显示量及邻居数。隐藏私密占位时同步更新统计。",
+    "en": "Add project graph view to export the full default snapshot to a single offline file outside the project. Bilingual details explain relationships and evidence. Separate matches from displayed nodes and distinguish visible from all neighbors. Counts follow the privacy switch."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "minor",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

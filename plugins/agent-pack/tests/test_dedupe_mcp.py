@@ -49,14 +49,34 @@ class DedupeBase(McpBase):
         return code, json.loads(out)
 
     def setup_pair(self, managed: bool) -> bytes:
-        original = self.write_config()
+        original = self.write_config({NAME: SHAREABLE}, unrelated=FAKE_TOKEN)
         (self.project / ".mcp.json").write_text(json.dumps({"mcpServers": {NAME: SHAREABLE}}), encoding="utf-8")
         if managed:
-            self.own("user")
+            self.own("user", SHAREABLE)
         return original
 
 
 class RetireTests(DedupeBase):
+    def test_retiring_local_keeps_the_project_file_managed(self):
+        from test_scope_declaration import declare, write_json
+        import agent_pack_native_package as native
+        declare(self.project, mcp_scope={NAME: "project"})
+        source = self.project / ".agents/mcp.json"
+        write_json(source, {"mcpServers": {NAME: {"type": "stdio", "command": "demo"}}})
+        flags = dict(home=self.home, scope="project", only=["mcp"], apply=True)
+        for store in ("file", "local"):
+            native.sync_project(self.project, project_store=store, **flags)
+        shared = self.project / ".mcp.json"
+        original = shared.read_bytes()
+        code, result = self.run_apply()
+        self.assertEqual(code, 0, result)
+        self.assertNotIn(NAME, self.local())
+        self.assertEqual(shared.read_bytes(), original)
+        self.assertEqual(self.state()["scopes"]["mcps"][NAME], "project:file")
+        write_json(source, {"mcpServers": {}})
+        native.sync_project(self.project, project_store="file", **flags)
+        self.assertNotIn(NAME, json.loads(shared.read_bytes())["mcpServers"])
+
     def test_managed_copy_is_retired_and_everything_is_recoverable(self) -> None:
         original = self.setup_pair(True)
         before = self.snapshot()
@@ -79,7 +99,7 @@ class RetireTests(DedupeBase):
         recovery = next(self.recovery.iterdir())
         self.assertEqual((recovery / "claude.json.before").read_bytes(), original)
         fragment = recovery / "mcp" / f"{NAME}@user.json"
-        self.assertEqual(json.loads(fragment.read_text())["entry"], ENTRY)
+        self.assertEqual(json.loads(fragment.read_text())["entry"], SHAREABLE)
         self.assertEqual(stat.S_IMODE(fragment.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(recovery.stat().st_mode), 0o700)
         for path in self.metadata_files():
@@ -99,9 +119,9 @@ class RetireTests(DedupeBase):
         self.assertEqual(before, self.snapshot())
 
     def test_mixed_group_retires_the_managed_copy_and_lists_the_other_by_hand(self) -> None:
-        self.write_config({NAME: ENTRY}, projects={str(self.project): {"mcpServers": {NAME: {**ENTRY, "args": ["x"]}}}})
+        self.write_config({NAME: SHAREABLE}, projects={str(self.project): {"mcpServers": {NAME: SHAREABLE}}})
         (self.project / ".mcp.json").write_text(json.dumps({"mcpServers": {NAME: SHAREABLE}}), encoding="utf-8")
-        self.own("local", {**ENTRY, "args": ["x"]})
+        self.own("local", SHAREABLE)
         plan = self.pre()["plan"]
         self.assertEqual([r["ref"] for r in plan["retire"]], [f"mcp:{NAME}@claude:local"])
         self.assertEqual([m["ref"] for m in plan["manual"]], [f"mcp:{NAME}@claude:user"])

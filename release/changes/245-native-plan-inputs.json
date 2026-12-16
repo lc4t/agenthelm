@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "原生同步从规划起核对配置与归属，拒绝覆盖规划后被替换的 MCP 条目。",
+    "en": "Bind native sync to the reviewed configuration and ownership from planning onward, protecting later MCP edits."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

@@ -3,24 +3,32 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import sys
 from pathlib import Path
 from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import assets  # noqa: E402
+import project_graph  # noqa: E402
+import project_inventory  # noqa: E402
 import project_demo  # noqa: E402
 import project_extensions as ext  # noqa: E402
 from project_base import LAUNCHER_API, RUNTIME_API, EntryError  # noqa: E402
 from project_demo import DemoProvider  # noqa: E402
-from wf import S, clip, display_width, term_width  # noqa: E402
+from terminal_render import S, clip, display_width, term_width  # noqa: E402
 from i18n_orchestrator import _, N_  # noqa: E402
 from i18n_orchestrator import _  # noqa: E402
 
 USAGE = N_("""项目入口：不需要 AI Agent 的项目自助菜单与命令。
 
     agenthelm project                  交互菜单（终端里）；非终端时打印概览后退出，不等待输入
-    agenthelm project find <词…>        找资料：关键词、日期（2025-12、10月）、--type、--in；--open N 打开第 N 项
+    agenthelm project find <词…>        找资料：关键词、日期（2026-10-01、1001）、--type、--in；--open N 打开第 N 项
+    agenthelm project recent           最近改动的交付物
+    agenthelm project graph              收录选择与图谱菜单；build / overview / search / neighbors / lineage / path / view
+    agenthelm project p 1              打印上一次 find 或 recent 的首项路径，o/f/c/v/r 依次为打开、显示、复制、版本、引用
     agenthelm project open <路径>       打开资料（--reveal 显示所在目录，--copy 复制路径）
     agenthelm project refs <路径>       谁引用它 / 它引用谁
     agenthelm project progress [词]     看进展：按状态分组；--status 只看一种，--all 含已完成
@@ -36,6 +44,7 @@ USAGE = N_("""项目入口：不需要 AI Agent 的项目自助菜单与命令�
     agenthelm project tools [工具]      项目自行声明的工具；--run --apply 执行
     agenthelm project sop <子命令>      流程（SOP）：list / index / show / new / interview / defaults / preflight /
                                        activate / run / step / status / due / validate …；写入默认只预览，--apply 执行
+    agenthelm project extensions static [--also 目录]  普通目录的离线清单与项目开关
     agenthelm project extensions <list|dups|show|check>  技能与 MCP 清单（只读）：list 按客户端/作用域/重复分组，dups 重复组，
                                        show <引用|名字|分组> 详情，check 机械体检；MCP 只显示名字、作用域、指纹前缀、变量名
     agenthelm project capabilities     各项能力当前是否可用、为什么
@@ -59,7 +68,7 @@ EXIT_OK, EXIT_ATTENTION, EXIT_USAGE, EXIT_INCOMPATIBLE, EXIT_UNAVAILABLE, EXIT_C
 EXIT_FAILED, EXIT_INTERRUPTED = 6, 130
 EXIT_BY_CODE = {"usage": EXIT_USAGE, "not-found": EXIT_ATTENTION, "ambiguous": EXIT_ATTENTION,
                 "runtime-incompatible": EXIT_INCOMPATIBLE, "unavailable": EXIT_UNAVAILABLE,
-                "index-broken": EXIT_UNAVAILABLE, "not-a-project": EXIT_UNAVAILABLE,
+                "tools-invalid": EXIT_ATTENTION, "index-broken": EXIT_UNAVAILABLE, "not-a-project": EXIT_UNAVAILABLE,
                 "profile-invalid": EXIT_UNAVAILABLE, "offline": EXIT_UNAVAILABLE,
                 "conflict": EXIT_CONFLICT, "failed": EXIT_FAILED, "outcome_unknown": EXIT_ATTENTION}
 GROUPS = (("active", N_("进行中")), ("waiting", N_("等待")), ("captured", N_("待澄清")), ("suspended", N_("挂起")),
@@ -67,7 +76,7 @@ GROUPS = (("active", N_("进行中")), ("waiting", N_("等待")), ("captured", N
 GROUP_LABEL = dict(GROUPS)
 CLOSED = {"done", "abandoned"}
 LEVELS = (("must", N_("必须处理")), ("suggest", N_("建议处理")), ("update", N_("可选更新")), ("info", N_("信息")), ("unavailable", N_("当前不可用")))
-DEMO_BANNER = N_("【演示数据 · 不读写真实文件】")
+DEMO_BANNER = N_("【演示数据 · 打开和记录为模拟，SOP 在临时项目运行】")
 
 
 def hhmm(value: str | None) -> str:
@@ -90,16 +99,16 @@ def open_provider(args: argparse.Namespace) -> Provider:
                                      host=HOST, via_launcher=args.via_launcher)
 
 
-def check_entry_api(provider: Provider) -> None:
+def check_entry_api(entry_api: int) -> None:
     low, high = RUNTIME_API
-    if provider.entry_api > high:
-        raise EntryError(_("这个项目的入口需要接口版本 {0}，当前 agenthelm 运行时只支持到 {1}").format(provider.entry_api, high),
+    if entry_api > high:
+        raise EntryError(_("这个项目的入口需要接口版本 {0}，当前 agenthelm 运行时只支持到 {1}").format(entry_api, high),
                          "runtime-incompatible",
                          [_("更新运行时：agenthelm runtime update --apply（联网）"),
                           _("离线：agenthelm runtime install --source <新版发布包> --apply，见 INSTALL.md「离线安装」"),
                           _("项目文件没有被改动")])
-    if provider.entry_api < low:
-        raise EntryError(_("这个项目的入口较旧（接口版本 {0}），当前运行时最低支持 {1}").format(provider.entry_api, low),
+    if entry_api < low:
+        raise EntryError(_("这个项目的入口较旧（接口版本 {0}），当前运行时最低支持 {1}").format(entry_api, low),
                          "runtime-incompatible", [_("更新项目入口：agenthelm update --only content，按提示保留或采用")])
 
 
@@ -107,28 +116,18 @@ def check_entry_api(provider: Provider) -> None:
 
 def header(provider: Provider, title: str) -> list[str]:
     banner = S.yellow(_(DEMO_BANNER)) if provider.simulated else ""
-    return [f"{S.bold(provider.name)} · {title}  {banner}".rstrip()]
+    name = provider.name if provider.simulated else getattr(provider, "public_name", None) or _("项目")
+    return [f"{S.bold(name)} · {title}  {banner}".rstrip()]
 
 
-def render_overview(provider: Provider) -> list[str]:
-    overview = provider.overview()
-    index = overview["index"]
-    if index["status"] == "broken":
-        index_text = S.red(_("资料索引损坏（可重建）"))
-    elif index["status"] == "missing":
-        index_text = _("资料索引尚未建立（首次查找时建立）")
-    else:
-        index_text = _("资料 {0} 个（索引 {1}）").format(index['file_count'], hhmm(index['built_at']))
-    counts = overview["items"]
-    items_text = " · ".join(f"{_(label)} {counts[key]}" for key, label in GROUPS if counts.get(key) and key not in CLOSED)
-    health = overview["health"]
-    health_text = " · ".join(_("{0} 项{1}").format(health[key], _(label)) for key, label in LEVELS if health.get(key)) or _("未发现问题")
-    if not overview.get("health_checked", True):
-        health_text = _("尚未检查（首页第 4 项）")
-    banner = S.yellow(_(DEMO_BANNER)) if provider.simulated else ""
-    return [f"{S.bold(S.cyan(overview['name']))}  {S.dim(overview['kind_label'])}  {banner}".rstrip(),
-            _("{0} · 事项 {1}").format(index_text, items_text or _('暂无')),
-            _("检查：{0}").format(health_text)]
+def home_snapshot(provider):
+    import project_dashboard
+    return project_dashboard.demo(provider) if provider.simulated else provider.overview()
+
+
+def render_overview(provider: Provider, overview=None) -> list[str]:
+    import dashboard_text
+    return dashboard_text.render(overview or home_snapshot(provider), GROUPS, LEVELS, _(DEMO_BANNER))
 
 
 def render_find(result: dict) -> list[str]:
@@ -165,10 +164,20 @@ def render_versions(item: dict) -> list[str]:
 
 def render_refs(result: dict) -> list[str]:
     lines = [S.bold(result["path"])]
-    lines += [S.cyan(_("  被引用："))] + [f"    ← {path}" for path in result["inbound"]] if result["inbound"] \
-        else [S.dim(_("  没有被其他资料或事项引用"))]
+    if result["inbound"]:
+        lines.append(S.cyan(_("  被引用：")))
+        details = result.get("inbound_details") or [{"src": path} for path in result["inbound"]]
+        for item in details:
+            via = item.get("via", "file")
+            route = "" if via == "file" else _("（经目录 {0}）").format(via.partition(":")[2])
+            layer = _("（第 {0} 层）").format(item["depth"]) if item.get("depth", 1) > 1 else ""
+            lines.append(f"    ← {item['src']}{route}{layer}")
+    else:
+        lines.append(S.dim(_("  没有被其他资料或事项引用")))
     if result["outbound"]:
         lines += [S.cyan(_("  引用了："))] + [f"    → {path}" for path in result["outbound"]]
+    if result.get("affected"):
+        lines.append(S.yellow(_("  改动会波及：")) + _("、").join(result["affected"]))
     return lines
 
 
@@ -376,6 +385,12 @@ def render_plan(plan: dict, choices: dict[str, str] | None = None) -> list[str]:
     return lines
 
 
+def fix_failed(result: dict) -> bool:
+    return any(item["status"] == "failed" or item.get("ok") is False
+               or (not result.get("simulated") and item["id"] == "update-plugins" and item["status"] != "applied")
+               for item in result["results"])
+
+
 def render_apply(result: dict) -> list[str]:
     prefix = _("【演示】") if result.get("simulated") else ""
     lines = []
@@ -386,7 +401,10 @@ def render_apply(result: dict) -> list[str]:
         if item["status"] == "failed" and "written" not in item:
             lines.append(S.red(_("  失败 {0}：{1}").format(item['id'], item['detail'])))
             continue
-        lines.append(S.green(_("  {0}已处理 {1}").format(prefix, item['id'])))
+        if item["status"] not in ("applied", "simulated") or item.get("ok") is False:
+            lines.append(S.red(_("  失败 {0}：{1}").format(item["id"], item.get("detail") or item["status"])))
+        else:
+            lines.append(S.green(_("  {0}已处理 {1}").format(prefix, item['id'])))
         if item["written"]:
             lines.append(_("    写入：{0}").format(_('、').join(item['written'])))
         if item["kept"]:
@@ -445,15 +463,55 @@ def _act_target(result: dict, number: int) -> dict:
 
 
 def cmd_find(provider: Provider, args: argparse.Namespace) -> tuple[int, Any, list[str]]:
-    result = provider.find(args.terms, ext=args.type, container=args.container, limit=args.limit)
+    if args.first and any(getattr(args, name) is not None for name in ("open", "reveal", "copy")):
+        raise EntryError(_("首项快捷操作与指定序号操作不能同时使用"))
+    criteria = (*args.terms, args.type, args.container, args.kind)
+    if (args.first or args.terms) and not any((value or "").strip() for value in criteria):
+        if not provider.simulated:
+            provider.clear_last()
+        raise EntryError(_("请提供查找词或过滤条件"))
+    result = provider.find(args.terms, ext=args.type, container=args.container, kind=args.kind, limit=args.limit)
     lines = header(provider, _("找资料")) + render_find(result)
-    for action in ("open", "reveal", "copy"):
-        number = getattr(args, action)
-        if number is not None:
-            done = provider.act(action, _act_target(result, number)["path"])
-            result = {**result, "action": done}
-            lines.append(done["message"])
+    targets = [(action, _act_target(result, number)) for action, number in
+               (("open", args.open), ("reveal", args.reveal), ("copy", args.copy)) if number is not None]
+    if args.output == "text" and args.first and result["results"]:
+        targets.append((args.first, result["results"][0]))
+    for action, item in targets:
+        if not provider.simulated and not provider.last(expected=result["results"]):
+            raise EntryError(_("上次结果已失效，请重新查找"), "not-found")
+        done = provider.act(action, item["path"])
+        result = {**result, "action": done}
+        lines.append(done["message"])
     return (EXIT_OK if result["results"] else EXIT_ATTENTION), result, lines
+
+
+def cmd_recent(provider: Provider, args: argparse.Namespace) -> tuple[int, Any, list[str]]:
+    result = provider.recent(limit=args.limit)
+    lines = header(provider, _("最近改动的交付物")) + render_find({**result, "total": result["returned"]})
+    return EXIT_OK, result, lines
+
+
+NUMBERED = {"o": "open", "f": "reveal", "c": "copy", "p": "path", "v": "versions", "r": "refs"}
+
+
+def cmd_numbered(provider: Provider, args: argparse.Namespace) -> tuple[int, Any, list[str]]:
+    if provider.simulated:
+        raise EntryError(_("演示模式不保存跨进程序号，请在查找菜单中操作"), "unavailable")
+    rows = provider.last()
+    if not rows:
+        raise EntryError(_("上次结果已失效，请重新查找"), "not-found")
+    item = _act_target({"results": rows}, args.number)
+    action = NUMBERED[args.command]
+    if action == "versions":
+        return EXIT_OK, item, render_versions(item)
+    if action == "refs":
+        result = provider.refs(item["path"], depth=args.depth)
+        return EXIT_OK, result, render_refs(result)
+    if args.output == "json":
+        done = {**provider.act("path", item["path"]), "action": action}
+    else:
+        done = provider.act(action, item["path"])
+    return EXIT_OK, done, [done["message"]]
 
 
 def cmd_open(provider: Provider, args: argparse.Namespace) -> tuple[int, Any, list[str]]:
@@ -463,7 +521,7 @@ def cmd_open(provider: Provider, args: argparse.Namespace) -> tuple[int, Any, li
 
 
 def cmd_refs(provider: Provider, args: argparse.Namespace) -> tuple[int, Any, list[str]]:
-    result = provider.refs(args.path)
+    result = provider.refs(args.path, depth=args.depth)
     return EXIT_OK, result, render_refs(result)
 
 
@@ -536,8 +594,9 @@ def cmd_fix(provider: Provider, args: argparse.Namespace) -> tuple[int, Any, lis
             lines.append(S.dim(_("不想要其中某项：fix --skip <ID> --reason …（ID 见 health / check）；只处理几项：在处理项后列出路径或字段。")))
         return EXIT_OK, {"plan": plan, "applied": False}, lines
     result = provider.apply_fix(plan, choices)
-    failed = any(item["status"] == "failed" for item in result["results"])
-    return (EXIT_ATTENTION if failed else EXIT_OK), {"plan": plan, "applied": True, **result}, lines + render_apply(result)
+    failed = fix_failed(result)
+    applied = any(item["status"] in ("applied", "simulated") for item in result["results"])
+    return (EXIT_ATTENTION if failed else EXIT_OK), {"plan": plan, "applied": applied, "ok": not failed, **result}, lines + render_apply(result)
 
 
 def _split_targets(ids: list[str]) -> tuple[list[str], list[str]]:
@@ -631,7 +690,7 @@ def cmd_tools(provider: Provider, args: argparse.Namespace) -> tuple[int, Any, l
     if not (args.run and args.apply):
         lines.append(S.dim(_("以上为说明，没有执行。确认后加 --run --apply。")))
         return EXIT_OK, tool, lines
-    result = provider.run_tool(args.tool)
+    result = provider.run_tool(args.tool, expected=tool)
     return EXIT_OK, result, lines + [result["message"]]
 
 
@@ -712,17 +771,27 @@ def cmd_scenarios(_provider: Any, args: argparse.Namespace) -> tuple[int, Any, l
     return EXIT_OK, {"scenarios": items, "faults": list(project_demo.FAULTS)}, lines
 
 
+def interactive(args):
+    return args.output == "text" and not args.no_input and sys.stdin.isatty() and sys.stdout.isatty()
+
+
 def cmd_home(provider: Provider, args: argparse.Namespace) -> tuple[int, Any, list[str]]:
-    if args.output == "text" and not args.no_input and sys.stdin.isatty() and sys.stdout.isatty():
+    if interactive(args):
         import project_menu
         return project_menu.run(provider), None, []
-    lines = render_overview(provider) + ["", S.bold(_("可做的事"))]
-    lines += render_capabilities(provider.capabilities())
-    lines.append(S.dim(_("在终端里直接运行可进入菜单；脚本中请用子命令，见 --help。")))
-    return EXIT_OK, provider.overview(), lines
+    data = home_snapshot(provider)
+    if args.output == "json":
+        return EXIT_OK, data, []
+    import project_menu
+    import dashboard_text
+    lines = render_overview(provider, data) + ["", S.bold(_("可做的事"))]
+    lines += dashboard_text.wrap([_("、").join(_(item[1]) for item in project_menu.MENU if item),
+                                  _("在终端里直接运行可进入菜单；脚本中请用子命令，见 --help。")])
+    return EXIT_OK, data, lines
 
 
 COMMANDS: dict[str, Callable[[Any, argparse.Namespace], tuple[int, Any, list[str]]]] = {
+    **dict.fromkeys(NUMBERED, cmd_numbered), "recent": cmd_recent,
     "find": cmd_find, "open": cmd_open, "refs": cmd_refs, "progress": cmd_progress, "show": cmd_show,
     "guide": cmd_guide, "health": cmd_health, "fix": cmd_fix, "record": cmd_record, "tools": cmd_tools,
     "sop": cmd_sop, "extensions": cmd_extensions, "capabilities": cmd_capabilities, "scenarios": cmd_scenarios, "home": cmd_home,
@@ -750,21 +819,41 @@ def parser() -> argparse.ArgumentParser:
     globals_on(shared, argparse.SUPPRESS)
     sub = result.add_subparsers(dest="command")
 
+    def positive(value: str) -> int:
+        number = int(value)
+        if number < 1:
+            raise argparse.ArgumentTypeError(_("序号或数量无效"))
+        return number
+
     def add(name: str, help_text: str) -> argparse.ArgumentParser:
         return sub.add_parser(name, parents=[shared], help=help_text)
 
+    project_graph.register(add("graph", _("收录选择与关系图")), shared)
     find = add("find", _("找资料"))
     find.add_argument("terms", nargs="*")
-    find.add_argument("--type", help=_("文件类型，如 pdf、xlsx"))
+    find.add_argument("--kind", help=_("角色：deliverable / draft / source / data / image / script / process / project-file"))
+    find.add_argument("--type", "--ext", help=_("文件类型，如 pdf、xlsx"))
     find.add_argument("--in", dest="container", help=_("限定事项或目录（片段）"))
     find.add_argument("--limit", type=int, default=10)
     for action in ("open", "reveal", "copy"):
         find.add_argument(f"--{action}", type=int, metavar="N", help=_("对第 N 项执行 {0}").format(action))
+    shortcuts = find.add_mutually_exclusive_group()
+    for key in ("o", "f", "c"):
+        shortcuts.add_argument("-" + key, dest="first", action="store_const", const=NUMBERED[key],
+                               help=_("对首项执行 {0}（JSON 只查询）").format(NUMBERED[key]))
+    add("recent", _("最近改动的交付物")).add_argument("--limit", type=positive, default=15)
+    for key, action in NUMBERED.items():
+        numbered = add(key, _("对上一次查找的第 N 项执行 {0}").format(action))
+        numbered.add_argument("number", type=int, metavar="N")
+        if key == "r":
+            numbered.add_argument("--depth", type=positive, default=1)
     opener = add("open", _("打开资料"))
     opener.add_argument("path")
     opener.add_argument("--reveal", action="store_true")
     opener.add_argument("--copy", action="store_true")
-    add("refs", _("引用关系")).add_argument("path")
+    refs = add("refs", _("引用关系"))
+    refs.add_argument("path")
+    refs.add_argument("--depth", type=positive, default=1)
     progress = add("progress", _("看进展"))
     progress.add_argument("term", nargs="?")
     progress.add_argument("--status", choices=tuple(GROUP_LABEL))
@@ -817,6 +906,8 @@ def parser() -> argparse.ArgumentParser:
     def add_ext(name: str, help_text: str) -> argparse.ArgumentParser:
         return extensions_sub.add_parser(name, parents=[shared], help=help_text)
 
+    static = add_ext("static", _("离线清单与项目开关，不需要 Profile"))
+    static.add_argument("--also", type=Path, action="append", default=[], help=_("另选项目目录，可重复"))
     listing = add_ext("list", _("按客户端、作用域或重复分组列出技能与 MCP"))
     listing.add_argument("--kind", choices=("skill", "mcp"), help=_("只看技能或只看 MCP"))
     listing.add_argument("--client", help=_("只看某个客户端，如 claude、codex、cursor"))
@@ -861,7 +952,8 @@ def parser() -> argparse.ArgumentParser:
 
 def emit(output: str, code: int, command: str, data: Any, lines: list[str], demo: bool) -> None:
     if output == "json":
-        print(json.dumps({"ok": code in (EXIT_OK, EXIT_ATTENTION), "attention": code == EXIT_ATTENTION,
+        ok = code in (EXIT_OK, EXIT_ATTENTION) and not (command == "fix" and data.get("ok") is False)
+        print(json.dumps({"ok": ok, "attention": code == EXIT_ATTENTION,
                           "exit_code": code, "command": command, "demo": demo, "data": data}, ensure_ascii=False, indent=2))
     elif lines:
         print("\n".join(lines))
@@ -869,26 +961,72 @@ def emit(output: str, code: int, command: str, data: Any, lines: list[str], demo
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    machine = "--output=json" in argv or any(argv[i:i + 2] == ["--output", "json"] for i in range(len(argv)))
+    captured = io.StringIO()
+    graph_args = "graph" in argv
     try:
-        args = parser().parse_args(argv)
+        with contextlib.redirect_stdout(captured) if machine else contextlib.nullcontext():
+            with contextlib.redirect_stderr(io.StringIO()) if graph_args else contextlib.nullcontext():
+                args = parser().parse_args(argv)
     except SystemExit as exc:
-        return EXIT_OK if exc.code in (0, None) else EXIT_USAGE
+        code = EXIT_OK if exc.code in (0, None) else EXIT_USAGE
+        if machine:
+            if code == EXIT_OK:
+                emit("json", code, "help", {"help": captured.getvalue()}, [], "--demo" in argv)
+            else:
+                print(json.dumps({"ok": False, "exit_code": code, "error": {"code": "usage",
+                                  "message": _("命令参数无效，请查看 --help"), "next": []}}, ensure_ascii=False))
+        elif graph_args and code != EXIT_OK:
+            print(_("命令参数无效，请查看 --help"), file=sys.stderr)
+        return code
     command = args.command or "home"
     try:
+        if command == "graph":
+            if args.operation is None and interactive(args) and not (args.demo or args.demo_fault):
+                import project_menu
+                return project_menu.standalone(project_menu.graph_screen, args.project)
+            data = project_graph.run(args, check_entry_api)
+            code = EXIT_OK if data["outcome"] == "ok" else EXIT_ATTENTION
+            emit(args.output, code, command, data, project_graph.render(data), False)
+            return code
         if command == "scenarios":
             code, data, lines = cmd_scenarios(None, args)
             emit(args.output, code, command, data, lines, True)
             return code
-        provider = open_provider(args)
-        check_entry_api(provider)
+        if command == "extensions" and args.ext_command == "static":
+            if args.demo or args.demo_fault:
+                raise EntryError(_("演示仅提供示例清单，不连接本机扩展。"), "unavailable")
+            projects = [args.project or Path.cwd(), *args.also]
+            if interactive(args):
+                import project_menu
+                return project_menu.standalone(project_inventory.screen, HOST, projects, args.offline)
+            data = project_inventory.refresh(HOST, projects)
+            emit(args.output, EXIT_OK, command, data, project_inventory.render(data), False)
+            return EXIT_OK
+        try:
+            provider = open_provider(args)
+        except EntryError as exc:
+            if (exc.code != "not-a-project" or command != "extensions"
+                    or args.ext_command not in (None, "list")):
+                raise
+            root = args.project or Path.cwd()
+            if args.ext_command is None and interactive(args):
+                import project_menu
+                return project_menu.standalone(project_inventory.screen, HOST, [root], args.offline)
+            provider = ext.StaticListing(project_inventory.refresh(HOST, [root]))
+        check_entry_api(provider.entry_api)
         code, data, lines = COMMANDS[command](provider, args)
         emit(args.output, code, command, data, lines, provider.simulated)
         return code
     except EntryError as exc:
+        if (command == "fix" and not args.demo and args.apply and "rebuild-index" in _split_targets(args.ids)[0]
+                and not (args.skip or args.unskip or args.accept_current or args.diff)):
+            assets.discard_stale(args.project)
         code = EXIT_BY_CODE.get(exc.code, EXIT_USAGE)
         if args.output == "json":
             print(json.dumps({"ok": False, "exit_code": code, "command": command, "demo": bool(args.demo),
-                              "error": {"code": exc.code, "message": str(exc), "next": exc.next_steps}},
+                              "error": {"code": exc.code, "message": str(exc), "next": exc.next_steps,
+                                        **getattr(exc, "migration", {})}},
                              ensure_ascii=False, indent=2))
         else:
             print("\n".join(render_error(EntryError(str(exc), exc.code, exc.next_steps))), file=sys.stderr)

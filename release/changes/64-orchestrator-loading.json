@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "项目编排 Skill 按任务读取专题。项目自管记忆时，health 和随包 memory.py check 只计声明的启动文件，不读取条目和摘要正文或生成索引。超限分析在遍历前排除禁读路径，并提示无法计量的文件。",
+    "en": "The project orchestration skill loads topic guides on demand. For project-managed memory, health and the bundled memory.py check measure only declared startup files without reading entries or summary contents or generating an index. Overrun analysis prunes forbidden paths before traversal and flags incomplete totals."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "minor",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "advisory",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

@@ -23,6 +23,8 @@ from pathlib import Path
 from typing import Any
 
 import assets
+import graph_view
+import search_state
 import memory as memory_tool
 import case_structure as structure
 import case as case_tool
@@ -65,11 +67,12 @@ class RealProvider(project_extensions.ExtensionsMixin):
 
     def __init__(self, start: Path | None, explicit: bool, *, offline: bool = False, host: Any = None,
                  via_launcher: int | None = None) -> None:
+        self.project_start = start
         self.root = find_profile_root(start, explicit)
         self.profile = read_profile(self.root)
         self.entry = entry_section(self.profile)
         self.entry_api = self.entry["api"]
-        self.name = str(self.profile.get("name") or self.root.name)
+        self.public_name = _("项目")
         work = self.profile.get("work") if isinstance(self.profile.get("work"), dict) else {}
         self.work_mode = work.get("mode") or "legacy"
         case = work.get("case") if isinstance(work.get("case"), dict) else {}
@@ -93,9 +96,13 @@ class RealProvider(project_extensions.ExtensionsMixin):
                              [_("检查 Profile 的 work.case.root 与 work.assets.roots")]) from exc
 
     def index_state(self) -> dict:
+        def verified(project, public):
+            self.public_name = graph_view.project_title(project, public)
+
+        self.public_name = _("项目")
         try:
-            state = assets.status(self.assets_project())
-        except EntryError:
+            state = assets.status(self.assets_project(), on_verified=verified)
+        except (EntryError, assets.AssetError):
             return {"status": "broken", "built_at": "", "file_count": 0}
         status = {"fresh": "fresh", "stale": "stale", "missing": "missing"}.get(state["status"], "broken")
         return {"status": status, "built_at": state.get("built_at", ""), "file_count": state.get("file_count", 0)}
@@ -108,51 +115,63 @@ class RealProvider(project_extensions.ExtensionsMixin):
 
     # -------------------------------------------------------------- overview
 
-    def overview(self) -> dict:
-        types = (self.profile.get("profile") or {}).get("project_type") or []
-        counts: dict[str, int] = {}
-        try:
-            for item in self.items()["items"]:
-                counts[item["group"]] = counts.get(item["group"], 0) + 1
-        except EntryError:
-            pass
-        levels: dict[str, int] = {}
-        for finding in (self._health or {}).get("findings", []):
-            levels[finding["level"]] = levels.get(finding["level"], 0) + 1
-        tools = project_write.load_tools(self)
-        return {"name": self.name, "kind": _("、").join(map(str, types)) or _("通用"),
-                "kind_label": (_("、").join(map(str, types)) + _(" 项目")) if types else _("项目"),
-                "launcher": self.launcher(), "index": self.index_state(), "items": counts,
-                "health": levels, "health_checked": self._health is not None, "read_at": now_iso(),
-                "tools": {"declared": len(tools["tools"]),
-                          "available": sum(tool["state"] == "available" for tool in tools["tools"])}}
+    def overview(self, *, observations=()) -> dict:
+        import project_dashboard
+        data = project_dashboard.overview(self, now_iso(), observations)
+        self.public_name = data["name"]
+        return data
 
     # -------------------------------------------------------------- find
 
     def find(self, terms: list[str], *, ext: str | None = None, container: str | None = None,
-             limit: int = 10) -> dict:
+             kind: str | None = None, limit: int = 10) -> dict:
         project = self.assets_project()
         try:
-            result = assets.find(project, terms, ext=ext, container=container, limit=limit)
+            result = search_state.search(project, terms, ext=ext, container=container, kind=kind, limit=limit)
         except assets.AssetError as exc:
+            if exc.code != "index-broken":
+                raise EntryError(_("查找失败：{0}").format(exc), "unavailable") from exc
             raise EntryError(_("查找失败：{0}").format(exc), "index-broken",
                              [_("重建资料索引（只改用户缓存）：fix rebuild-index --apply")]) from exc
         return {**result, "index": self.index_state()}
 
-    def refs(self, path: str) -> dict:
+    def recent(self, limit: int = 15) -> dict:
         try:
-            result = assets.refs(self.assets_project(), path)
+            result = search_state.recent(self.assets_project(), limit=limit)
         except assets.AssetError as exc:
-            raise EntryError(_("查不到引用关系：{0}").format(exc), "index-broken") from exc
+            raise EntryError(_("查找失败：{0}").format(exc), "unavailable") from exc
+        return {**result, "index": self.index_state()}
+
+    def clear_last(self) -> None:
+        try:
+            search_state.clear_last(self.assets_project())
+        except assets.AssetError as exc:
+            raise EntryError(_("无法更新上一次查找结果"), "unavailable") from exc
+
+    def last(self, expected: list[dict] | None = None) -> list[dict]:
+        try:
+            return search_state.load_last(self.assets_project(), expected=expected)
+        except EntryError:
+            return []  # The current Profile cannot authorize a previous result.
+
+    def refs(self, path: str, *, depth: int = 1) -> dict:
+        try:
+            result = assets.refs(self.assets_project(), path, depth=depth)
+        except assets.AssetError as exc:
+            code = "not-found" if exc.code == "unknown-path" else "index-broken"
+            raise EntryError(_("查不到引用关系：{0}").format(exc), code) from exc
         return {"path": result["path"], "inbound": [item["src"] for item in result["inbound"]],
                 "outbound": [item["dst"] for item in result["outbound"]],
-                "affected": result.get("affected_containers", [])}
+                "affected": result.get("affected_containers", []),
+                "inbound_details": result["inbound"], "outbound_details": result["outbound"]}
 
     def act(self, action: str, path: str) -> dict:
         target = inside(self.root, path, _("路径"))
         if not target.exists():
             raise EntryError(_("文件不存在：{0}").format(path), "not-found", [_("索引可能过期：重新查找一次")])
         absolute = str(target)
+        if action == "path":
+            return {"action": action, "path": path, "executed": False, "absolute": absolute, "message": absolute}
         verbs = {"open": _("打开"), "reveal": _("显示所在目录"), "copy": _("复制路径")}
         command = None if os.environ.get("AGENTHELM_OPEN") == "print" else _open_command(action, target)
         if command and shutil.which(command[0]):
@@ -171,6 +190,8 @@ class RealProvider(project_extensions.ExtensionsMixin):
         items = self.entry["items"]
         if items:
             return _("项目工具 {0}（只读接口 list）").format(' '.join(items['command']))
+        if self.case_command:
+            return _("{0}/*/CASE.md（只读，写入由项目 Case 工具管理）").format(self._case_root_text())
         return _("{0}/*/CASE.md（默认 Case 工具）").format(self._case_root_text())
 
     def _case_root_text(self) -> str:
@@ -289,18 +310,23 @@ class RealProvider(project_extensions.ExtensionsMixin):
             for label, relative in ((_("参考资料"), "docs/refs"), (_("草稿"), "docs/drafts"), (_("记忆"), "memory"), (_("流程（SOP）"), "sops")):
                 if (self.root / relative).is_dir():
                     where.append((label, f"{relative}/"))
-        start = self.entry["start"] or [_("「看进展」先看进行中和等待中的事项"), _("需要哪份资料，用「找资料」输入关键词"),
-                                        _("做完一步，用「记录事项」追加一条记录")]
+        capabilities = self.capabilities()
+        available = {row["id"] for row in capabilities if row["state"] == "available"}
+        start = self.entry["start"] or [hint for key, hint in (
+            ("progress", _("「看进展」先看进行中和等待中的事项")), ("find", _("需要哪份资料，用「找资料」输入关键词")),
+            ("record", _("做完一步，用「记录事项」追加一条记录"))) if key in available]
         guide_file = self.entry["guide"]
         if guide_file:
             where.insert(0, (_("项目首页"), guide_file))
-        return {"name": self.name, "kind": self.overview()["kind"], "about": about,
+        overview = self.overview()
+        return {"name": overview["name"], "kind": overview["kind"], "about": about,
                 "launcher": self.launcher(), "command": prefix, "where": where, "start": start,
-                "examples": [(_("按关键词和日期找资料"), _("1 → 关键词 2026-10"), _("find 关键词 2026-10")),
-                             (_("看某个事项现在到哪了"), _("2 → 输入事项名称或旧编号"), _("show 名称")),
+                "examples": [(_("按关键词和日期找资料"), _("1 → 关键词 2026-10-01"), _("find 关键词 2026-10-01")),
+                             *([(_("看某个事项现在到哪了"), _("2 → 输入事项名称或旧编号"), _("show 名称"))]
+                               if "progress" in available else []),
                              (_("检查项目和环境"), "4", "health"),
-                             (_("不进菜单、给脚本用"), "—", "progress --output json")],
-                "capabilities": self.capabilities(), "readme_mentions_entry": _readme_mentions(self)}
+                             (_("不进菜单、给脚本用"), "—", "progress --output json" if "progress" in available else "capabilities --output json")],
+                "capabilities": capabilities, "readme_mentions_entry": _readme_mentions(self)}
 
     def _ext_load(self, include_description: bool) -> dict:
         return project_extensions.load(self.host, self.root, include_description=include_description)
@@ -314,15 +340,23 @@ class RealProvider(project_extensions.ExtensionsMixin):
 
     def capabilities(self) -> list[dict]:
         index = self.index_state()["status"]
-        try:
-            self.items()
-            progress = ("available", "")
-        except EntryError as exc:
-            progress = ("unavailable", str(exc))
+        adapter = self.entry["items"]
+        if adapter:
+            progress = (("available", _("选择看进展时运行项目事项工具")) if
+                        project_write.command_available(self.root, adapter["command"][0])
+                        else ("unavailable", _("事项工具缺失或不可执行")))
+        else:
+            try:
+                self.items()
+                progress = ("available", "")
+            except EntryError as exc:
+                progress = ("unavailable", str(exc))
         record = project_write.record_capability(self)
         tools = project_write.load_tools(self)
         if tools["error"]:
             tools_state = ("unavailable", tools["error"])
+        elif tools["tools"] and not any(tool["state"] == "available" for tool in tools["tools"]):
+            tools_state = ("unavailable", _("；").join(dict.fromkeys(tool["reason"] for tool in tools["tools"])))
         elif tools["tools"]:
             tools_state = ("available", _("{0} 个已声明").format(len(tools['tools'])))
         else:
@@ -434,12 +468,17 @@ class RealProvider(project_extensions.ExtensionsMixin):
                              "reason": _("例如 {0} 引用的 {1} 不存在").format(first['src'], first['raw']),
                              "impact": _("打开这些文件时链接失效；不影响其他资料"),
                              "next": [{"label": _("打开第一处修正"), "action": f"open:{first['src']}"}]})
-        unclaimed = sum(len(paths) for paths in report["unclaimed"].values())
+        unclaimed = report["claim_tiers"].get("none", 0)
         ok.append(_("资料索引（{0} 个文件，{1} 更新").format(report['totals']['files'], hhmm(report['built_at']))
                   + (_("；{0} 份交付物未被事项引用").format(unclaimed) if unclaimed else "") + _("）"))
 
     def _check_items(self, findings: list[dict], ok: list[str]) -> None:
         try:
+            if self.entry["items"] and self._items is None:
+                if project_write.command_available(self.root, self.entry["items"]["command"][0]):
+                    ok.append(_("事项工具可执行，未运行 list"))
+                    return
+                raise EntryError(_("事项工具缺失或不可执行"), "unavailable", [_("检查 Profile 的 entry.items.command")])
             data = self.items()
         except EntryError as exc:
             findings.append({"id": "items-unavailable", "level": "unavailable", "area": _("事项"), "title": _("看进展不可用"),
@@ -455,12 +494,13 @@ class RealProvider(project_extensions.ExtensionsMixin):
         else:
             ok.append(_("事项记录（{0} 个）").format(len(data['items'])))
 
-    def _run_memory_check(self) -> tuple[Path, dict | None]:
+    def _run_memory_check(self, *, startup_only: bool = False) -> tuple[Path, dict | None]:
         """（memory.py 路径, check 的 JSON 报告）；读不出报告时为 None，health 不因此失败。"""
         script = Path(__file__).resolve().parent / "memory.py"
         try:
             completed = subprocess.run([sys.executable, str(script), "check", "--project", str(self.root),
-                                        "--output", "json"], capture_output=True, text=True, check=False, timeout=60)
+                                        "--output", "json", *(["--startup-only"] if startup_only else [])],
+                                       capture_output=True, text=True, check=False, timeout=60)
             report = json.loads(completed.stdout)
         except (ValueError, OSError, subprocess.TimeoutExpired):
             return script, None
@@ -469,15 +509,17 @@ class RealProvider(project_extensions.ExtensionsMixin):
     def _startup_reason(self, problem: dict, script: Path) -> tuple[str, str] | None:
         """startup-too-large 的 detail 转成（原因, 下一步）；没有可用的分解时为 None。"""
         detail = problem.get("detail") if problem.get("code") == "startup-too-large" and isinstance(problem.get("detail"), dict) else None
-        if not detail or not detail.get("sections"):
+        if not detail or "files" not in detail:
             return None
+        step = _("运行 {0} 查看每个文件与候选").format(
+            shlex.join(["python3", str(script), "check", "--project", str(self.root), "--output", "text"]))
+        if not detail.get("sections"):
+            return problem["message"], step
         top = detail["sections"][0]
         reason = _("启动层超出预算 {0} 字节（{1}%），最大的章节是 {2}「{3}」{4} 字节").format(
             detail["over_bytes"], detail["over_percent"], top["file"], top["heading"] or _("（文件开头）"), top["bytes"])
         if detail.get("scan_truncated"):
             reason = _("{0}。{1}").format(reason, memory_tool.scan_truncation_note(detail))
-        step = _("运行 {0} 查看每个文件与候选").format(
-            shlex.join(["python3", str(script), "check", "--project", str(self.root), "--output", "text"]))
         return reason, step
 
     def _check_memory(self, findings: list[dict], ok: list[str]) -> None:
@@ -493,7 +535,7 @@ class RealProvider(project_extensions.ExtensionsMixin):
         if not root.is_dir():
             return
         script, report = self._run_memory_check()
-        if report is None:
+        if report is None or report.get("error"):
             return
         problems = report.get("problems") or report.get("issues") or []
         if problems:
@@ -507,16 +549,19 @@ class RealProvider(project_extensions.ExtensionsMixin):
             ok.append(_("记忆条目"))
 
     def _check_memory_startup_size(self, findings: list[dict]) -> None:
-        script, report = self._run_memory_check()
-        if report is None:
+        script, report = self._run_memory_check(startup_only=True)
+        if not report:
             return
-        problem = next((item for item in report.get("problems") or [] if isinstance(item, dict) and item.get("code") == "startup-too-large"), None)
-        if problem is None:
+        if report.get("status") == "partial" and not report.get("problems"):
+            report = {**report, "problems": [{"code": "startup-incomplete", "message": _("启动层体积检查不完整")}]}
+        if not report.get("problems"):
             return
-        reason, step = str(problem.get("message"))[:160], _("在 Agent 会话中运行记忆检查并处理")
-        if found := self._startup_reason(problem, script):
-            reason, step = found
-        findings.append({"id": "memory", "level": "suggest", "area": _("记忆"), "title": _("记忆启动层超出预算"),
+        first = report["problems"][0]
+        title = _("记忆启动层超出预算") if first["code"] == "startup-too-large" else _("启动层体积检查不完整")
+        reason, step = self._startup_reason(first, script) or (first["message"], _("核对启动文件清单和读取权限"))
+        if len(report["problems"]) > 1:
+            reason = _("{0}。{1}").format(reason, report["problems"][1]["message"])
+        findings.append({"id": "memory", "level": "suggest", "area": _("记忆"), "title": title,
                          "reason": reason, "impact": _("只影响 AI Agent 召回记忆"), "next": [{"label": step, "action": ""}]})
 
     def _check_sop(self, findings: list[dict], ok: list[str]) -> None:
@@ -714,7 +759,7 @@ class RealProvider(project_extensions.ExtensionsMixin):
             ok.append(_("Case 状态权威 {0}（位置可随项目同步）").format(label))
 
     def sop(self, argv: list[str]) -> tuple[int, dict, list[str]]:
-        return sop_call(argv, self.root)
+        return sop_call(argv, self.root, host=self.host)
 
     # -------------------------------------------------------------- maintenance and writes
 
@@ -739,10 +784,10 @@ class RealProvider(project_extensions.ExtensionsMixin):
         return result
 
     def tools(self) -> list[dict]:
-        return project_write.load_tools(self)["tools"]
+        return project_write.declared_tools(self)
 
-    def run_tool(self, tool_id: str, *, capture: bool = True) -> dict:
-        return project_write.run_tool(self, tool_id, capture=capture)
+    def run_tool(self, tool_id: str, *, capture: bool = True, expected=None) -> dict:
+        return project_write.run_tool(self, tool_id, capture=capture, expected=expected)
 
 
 def hhmm(value: str | None) -> str:

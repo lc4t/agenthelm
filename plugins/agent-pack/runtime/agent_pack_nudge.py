@@ -452,7 +452,12 @@ def stop(host: Any, env: Any, payload: dict, client: str, root: Path, config: di
         return None
     session = payload_session(payload, client, "session_id", "conversation_id")
     inbox = root / ".opinion" / "inbox.json"
-    if not session or not inbox.is_file() or session not in inbox.read_text(encoding="utf-8", errors="replace"):
+    if not session or not inbox.is_file():
+        return None
+    with inbox.open(encoding="utf-8", errors="replace") as source:
+        initial = os.fstat(source.fileno())
+        content = source.read()
+    if session not in content:
         return None
     state = load_state(host, env)
     record = session_record(state, session)
@@ -475,12 +480,21 @@ def stop(host: Any, env: Any, payload: dict, client: str, root: Path, config: di
         return None  # 冷却中；gate 状态损坏时 run_manager 返回 None，同样保持静默
     listing = run_manager(manager, "inbox", "list", "--project", str(root), "--session", session, "--unpresented",
                           "--status", "pending", "--output", "markdown", lang=config["lang"])
-    if not listing:
-        return None
+    if not listing or not os.path.samestat(initial, inbox.stat()):
+        return None  # pending and the listing must refer to the same atomic replacement
     recorded = run_manager(manager, *gate, lang=config["lang"])  # 真要发请求才记账
     if not recorded or recorded.get("allowed") is not True:
         return None
-    run_manager(manager, "inbox", "present", *identifiers, "--project", str(root), lang=config["lang"])
+    shown = run_manager(manager, "inbox", "present", *identifiers, "--project", str(root), lang=config["lang"])
+    if not shown or shown.get("marked") != identifiers:
+        return None
+    # A revision between list and present must not authorize different text via --shown.
+    listed = json.loads(content)["candidates"]
+    for candidate in shown["candidates"]:
+        original = listed[candidate["id"]]
+        if any((candidate.get(key) or "") != (original.get(key) or "") for key in
+               ("status", "title", "text", "scopes", "trigger", "purpose", "exclude", "relation", "quotes", "route", "tags")):
+            return None
     record["stop_prompts"] += 1
     save_state(host, env, state)
     context = say("stop_request", config["lang"], count=len(identifiers), manager=manager, root=root, lang=config["lang"], listing=listing)
@@ -552,15 +566,44 @@ def status(args: argparse.Namespace, host: Any) -> dict:
         return result
     manager = find_manager(host, env)
     result["opinion_manager"] = str(manager) if manager else None
-    summary = collect(manager, root, "", config["lang"])
+
+    # pending, exposure and gate run in different processes. A replacement during
+    # the query invalidates the combined result, even when each read succeeded.
+    def snapshot():
+        versions = []
+        for name in ("inbox.json", "ask-state.json"):
+            try:
+                entry = (root / ".opinion" / name).lstat()
+            except FileNotFoundError:
+                versions.append(None)
+            else:
+                versions.append((entry.st_dev, entry.st_ino, entry.st_mtime_ns, entry.st_ctime_ns))
+        return versions
+
+    try:
+        before = snapshot()
+        summary = collect(manager, root, "", config["lang"])
+        if before[0] is not None:
+            if not manager or not summary["summaries"]:
+                warnings.append(say("status_inbox_unknown", config["lang"]))
+                return result
+            exposure = run_manager(manager, "inbox", "exposure", "--project", str(root), lang=config["lang"])
+            gate = run_manager(manager, "inbox", "gate", "--peek", "--project", str(root), "--cooldown-hours", str(config["prompt_cooldown_hours"]),
+                               "--max-per-session", str(config["max_prompts_per_session"]), lang=config["lang"])
+        if before != snapshot():
+            warnings.append(say("status_inbox_unknown", config["lang"]))
+            return result
+    except OSError:
+        warnings.append(say("status_inbox_unknown", config["lang"]))
+        return result
     result["summary"] = {key: summary[key] for key in ("pending", "trial", "oldest_days")}
-    if manager is not None and (root / ".opinion" / "inbox.json").is_file():
-        result["exposure"] = run_manager(manager, "inbox", "exposure", "--project", str(root), lang=config["lang"])
-        gate = run_manager(manager, "inbox", "gate", "--peek", "--project", str(root), "--cooldown-hours", str(config["prompt_cooldown_hours"]),
-                           "--max-per-session", str(config["max_prompts_per_session"]), lang=config["lang"])
+    if before[0] is not None:
+        result["exposure"] = exposure
         if gate:
             result["ask_gate"] = {key: gate.get(key) for key in ("allowed", "reason", "last_allowed_at", "next_allowed_at")}
             result["ask_gate"]["suppressed"] = (gate.get("suppressed") or {}).get("count", 0)
+        else:
+            warnings.append(say("status_gate_unknown", config["lang"]))
     result["reminder"] = reminder_text(summary, config)
     return result
 

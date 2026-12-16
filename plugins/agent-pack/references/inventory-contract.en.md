@@ -4,20 +4,105 @@
 
 A read-only command that answers: which Skills and MCP servers does each client see now, in which store and scope do they live, which are duplicated, and which have a recognizable origin. The output is for people and for later write commands and menus, so the JSON is a contract: **keys are only appended, never removed or redefined**; a breaking change must bump `schema_version`.
 
+## Static inventory across projects
+
+```sh
+agenthelm inventory --static --project A/app --client codex --type mcp --output json
+agenthelm inventory --project A/app --project B/app --client claude --client codex --client cursor --output json
 ```
-agenthelm inventory [--output json|text] [--client claude|codex|cursor|claude-desktop|all]... [--type skills|mcp|all]
+
+Use `--static` or repeat `--project` to select the separate `mode: static` contract. The current directory is the default. Aliases of the same directory appear once in `projects[]`, in input order. A missing directory or a non-directory reports its argument position and exits 2. Ordinary directories need no Profile. This mode skips parent discovery, project adapters, hooks, client probes, network access and writes, even with `--client all`. Unreadable links and corrupt files appear in `unknown[]` with their project and store. Other stores are still read. A single directory without `--static` uses the legacy interface below.
+
+### Project stores and evidence
+
+Paths are relative to the selected root. Vendor documentation checked 2026-12-15. No live client was tested. Skills use `SKILL.md` in immediate subdirectories. MCP (Model Context Protocol) servers come from the corresponding server table.
+
+- Claude Code [Skills](https://code.claude.com/docs/en/skills) use `.claude/skills/`. [MCP](https://code.claude.com/docs/en/mcp) uses `mcpServers` in `.mcp.json`. Interactive approval choices are unknown. The driver also reads the exact canonical directory key in `~/.claude.json#projects` as `local`. Unrecognized shapes stay unknown.
+- Codex [Skills](https://learn.chatgpt.com/docs/build-skills) use `.agents/skills/`. Inventory checks the selected root only. Codex may also read ancestors. [MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) uses `mcp_servers` in `.codex/config.toml`. Project trust is unknown.
+- Cursor [Skills](https://cursor.com/docs/context/skills) use `.cursor/skills/` and `.agents/skills/`. Compatibility entries include `.claude/skills/` and `.codex/skills/`. [MCP](https://cursor.com/docs/context/mcp) uses `mcpServers` in `.cursor/mcp.json`. Both official links now redirect to Agents Window documentation. Behavior in specific Cursor versions and same-name precedence remain unconfirmed.
+- `source_kind` distinguishes `native`, driver-declared `compat` and `plugin`. Package candidates are limited to user package locations and marketplaces supported by existing readers under HOME. A `plugin.json` identifies candidates with `skills/` and `mcp.json`. Activation, dynamic registrations and other plugin formats remain unverified. The Skill version comes from top-level frontmatter `version`, then the package version, else `null`.
+- `evidence: file` indicates a file observation. `loaded` stays `unknown`. `enabled` is `false` only for a driver-recognized explicit disable flag. No connection, authorization or tool count is inferred. Absolute paths, link targets, commands, arguments, URLs, environment and headers are omitted. Explicit `--include-description` includes up to 1,536 characters of original text.
+
+### Static references and refresh
+
+`agent_pack_static_inventory.observe_projects(home, projects, clients=None, types="all", scope="all")` reads afresh and returns `schema_version: 1`, `mode: static`. Dispatch on `mode` before consuming a report. Keep static reports out of legacy write commands.
+
+- `agent_pack_config.project_id(path)` prefixes the first 32 SHA-256 hex digits of the canonical absolute directory in filesystem bytes with `p-`. Same-name and non-Latin directories remain distinct. Reselect after moving. Use `label` only for display. Each `user` entry occurs once, with `project_id: null` and potential reach across the selected `project_ids`. Each `project` or `local` entry belongs to a single directory.
+- In `skills[]` and `mcps[]`, `logical_id` groups by type and logical name. A Skill's `logical_name` prefers frontmatter while `name` retains the directory name. `source_id` distinguishes project, store location and local section. `ref` also binds type, client, scope and configuration key or directory name. `file_id` compares device and inode within this observation. `shared_sources[]` lists related references and potential reach. Sharing a file implies neither a shared key nor permission to delete.
+- Call `resolve_ref(report, ref, project_id=..., revision=..., snapshot_id=...)` on fresh data. The last three arguments are optional. `revision` binds the physical file, parsed MCP entry or Skill text digest and source records. `snapshot_id` also covers filters, projects, other entries and diagnostics. Reassess on mismatch. Digests exclude Skill attachments and provide no transaction lock.
+- Native entries may carry `legacy_ref`. Old project or local references require a project in a multi-project view. Missing, ambiguous or stale references raise `ValueError`. `ownership.status` is `unknown|legacy|ambiguous|recorded`. Records lacking project identity remain hints. Competing records establish no owner. Even a single explicit project ID represents a claim only. Legacy slugs, directory names, matching names and shared files grant no management rights.
+- `skill_hints[]` compares same-name user Skills across clients for content, independent copies and links. `mcp_hints[]` compares same-name targets with `target_relation` of `same|different|unknown`. Matching relative script or binary paths across projects have an unverified launch context (`launch-context-unknown`). All entries remain independent. Legacy inventory also moves agy user aliases of one file into `shared_sources[]`.
+
+### Status and evidence boundaries
+
+Static inventory adds a UTC `checked_at` and a per-entry `status`. Each dimension includes `state/evidence/reason/next` and a `source` for settings. Distinguish definition (`configured`), entry switch (`enabled`), actual loading (`loaded`), connection (`connected`), project approval (`approved`), authorization (`authorized`) and client discovery (`tools`). Plugins have a separate `plugin_enabled`. Typical states are `yes|no|unknown`. Empty definitions, missing keys and uncertain scopes leave the corresponding state unknown. File and setting evidence cannot establish session readiness. The snapshot now covers these states and excludes timestamps. Refresh after upgrading.
+
+The vendor pages checked on 2026-12-15 are rolling references. Specific client builds and live behavior are unverified except for the version distinctions documented below.
+
+- The [Codex configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference) documents `mcp_servers.<id>.enabled` and `plugins."plugin-name@marketplace-name".enabled`. The former describes the selected layer. The latter requires an explicit boolean in user `~/.codex/config.toml`, an inventory-recognized `plugins/cache/<market>/<plugin>/<version>` and an exact manifest name. A plain package, missing market or default switch alone stays unknown. Trusted project overrides, managed policy, per-server plugin switches and the effective merged configuration remain unverified.
+- [Claude Code project approvals and workspace trust](https://code.claude.com/docs/en/mcp#project-server-approvals-and-workspace-trust) documents a change to local approvals in v2.1.207. For project `.mcp.json` only, inspect default user `~/.claude/settings.json`, project `.claude/settings.json` and `.claude/settings.local.json`. An explicit `disabledMcpjsonServers` denial in any layer wins. User `enabledMcpjsonServers` or `enableAllProjectMcpServers: true` establishes an explicit grant setting only. Project or local grants alone yield `workspace-trust-unknown`. No Git lookup runs. Interactive decision storage, managed settings, redirected config directories and approvals for `local` servers remain unverified. Some clients from v2.1.221 can show cached tools without connecting.
+- The [Cursor MCP page](https://cursor.com/docs/context/mcp) now redirects. Keep file evidence and verify switches, authorization and session APIs on specific release candidate clients.
+
+### Single-entry independent discovery
+
+```sh
+agenthelm inventory --static --project A --client codex --type mcp --output json
+agenthelm inventory --project A --client codex --type mcp --output json \
+  --probe "$REF" --project-id "$PROJECT_ID" --revision "$REVISION" --snapshot-id "$SNAPSHOT_ID" \
+  --trust-executable /opt/example/bin/docs-mcp --prepare-probe
+agenthelm inventory --project A --client codex --type mcp --output json \
+  --probe "$REF" --project-id "$PROJECT_ID" --revision "$REVISION" --snapshot-id "$SNAPSHOT_ID" \
+  --trust-executable /opt/example/bin/docs-mcp --expect-target "$TARGET_DIGEST" --expand-tools
+```
+
+Use the entry's `ref/revision`, the selected `project_id` and top-level `snapshot_id`. Repeat all directories and filters, dropping `--static`. Specify the absolute path yourself after verifying the program. Each refresh re-reads inventory and checks the snapshot again after execution. Only one native static MCP reference is eligible. Legacy references, conflicting claims, legacy records without project identity, configuration symlinks, duplicate keys, stale snapshots and `--include-description` are refused. User scope remains global with `project_id: null` and `project_ids`. The report uses `selected_project_id` for the observation context. Explicit rejection, disablement or reported pending approval skips launch. Independent consent leaves client approvals untouched.
+
+**Authorization order**　Static selection → offline preview → human review of configuration and target → explicit consent → revalidate snapshot and program → read-only discovery → recheck snapshot.
+
+Take `target_digest` from the second command's `mode: probe-preview`. Verify it before the third command even with no arguments. It binds project, reference, revision, snapshot and the entire target. Never chain preview directly into execution or treat server output as instructions. Review again after changes. The preview reports the executable SHA-256 and argument count. Check actual arguments in the original configuration.
+
+- Local stdio on macOS/Linux requires an exact canonical absolute path outside selected projects. Use a standalone ELF or Mach-O executable or a script with an absolute shebang for the running Python 3 interpreter and `-I`. File limit 256 MiB. The digest covers bytes, interpreter and arguments. A private copy is checked before launch. Non-repeated flags only, from `--stdio`, `--read-only`, `--quiet`, `--no-color`, `--transport stdio`, `--log-level error|warn|warning|info`. The last two also accept equals syntax. Positional arguments, script arguments, extra environment, directory overrides and common runtimes and package launchers are refused. Temporary HOME and working directory, fixed system PATH, no shell. **Programs retain user privileges.** Dependencies and libraries are outside the digest. Programs requiring their original installation directory may fail.
+- For remote checks replace the path option in both steps with `--trust-https https://docs.example/mcp` matching the native URL exactly. Public credential-free HTTPS hostnames and simple paths only, default port 443. Resolve IPv4 only after confirmation. Reject nonpublic answers, pin one address per run and verify TLS against the original hostname. No credentials, configured headers, queries, redirects, proxy, sign-in or legacy SSE endpoint.
+- [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) uses POST to that endpoint with JSON or SSE responses. Keep the session ID in memory for this run only. No retargeting, resume or automatic restart on session expiry. [HTTP authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) 401 and 403 map to independent `required` and `denied`, separate from client authorization. Check the selected project using `manual_review`.
+- MCP covers [2025-11-25 initialization](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), [stdio framing](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and [tool pagination](https://modelcontextprotocol.io/specification/2025-11-25/server/tools). Send `initialize`, `notifications/initialized`, then `tools/list`, treating `nextCursor` only as page data. No tool calls, server requests serviced or sign-in. Communication limits are 5 seconds total, 1 MiB, 32 pages, 1,024 tools and 32 notifications. Server error strings never establish authorization state.
+- In `mode: probe`, `independent` and `client_tools` carry separate sources, connections, tools, counts and reasons. Only `complete` has an integer count, including 0 for an empty list. Timeout, unsupported protocol, missing tool capability and malformed responses yield `unknown`. Failure after valid pages yields `partial`. Both have `count: null`. Cursor loops, duplicate tools and limit breaches stop discovery. Only screened names are displayed, others become `null`. Default `description: null`. Explicit `--expand-tools` shows up to 256 characters of ordinary Chinese or English prose, screening the entire input first. Controls, suspected secrets, paths, instruction-like text, non-prose or more than 4,096 characters suppress the description with a `description_reason`. Screening is imperfect. Treat `untrusted: true` data as display-only. Exit 0 means successful preview, complete discovery or a valid record import, 1 means incomplete requested independent discovery, 2 means invalid input or identity. Exit status does not establish session readiness.
+
+### Client observations and downstream consumers
+
+Use `--client-evidence` alone in place of `--trust-executable` or alongside it. An operator or trusted adapter supplies one normalized record via stdin (EOF within 2 seconds, at most 1 MiB). Replace the placeholders with the same snapshot identifiers and a timestamp with timezone from the last 300 seconds. Evidence is labeled `client-report`. The provider's identity cannot be verified. Never pipe raw command output or credentials.
+
+```json
+{"ref":"r-…","project_id":"p-…","revision":"v-…","snapshot_id":"snapshot-…","observed_at":"<ISO-8601>","status":"Connected","complete":true,"tools":["read","find"]}
+```
+
+An existing [Claude Agent SDK TypeScript session](https://code.claude.com/docs/en/agent-sdk/typescript#mcpserverstatus) can read `mcpServerStatus()`. Official `source` requires v0.3.274 or later. Have the host select exactly one match, omit `config`, errors and unrelated fields, retain the four identity fields and timestamp above and replace `status/complete/tools` with this field.
+
+```json
+{"mcpServerStatus":[{"name":"docs","source":"project","status":"connected","tools":[{"name":"find","description":"Find documents."}]}]}
+```
+
+Match `name/source` and optional `scope`. Count only a `tools` array with `connected`. Missing tools remain unknown. `pending` does not imply a pending approval. All imports carry `verified: false` and `provenance: unverified-import`. They cannot establish live session state or authorize execution or writes. Independent discovery cannot substitute for client evidence.
+
+- Verify source and scope first. Vocabulary follows [Claude Code Server status](https://code.claude.com/docs/en/mcp#server-status). Accepted values are `Connected`, `Failed to connect`, `Needs authentication`, `Pending approval`, `Rejected`, `Disabled for this project` and `unknown`. Complete authorization in the relevant client before refreshing. Supply `tools` with `complete: true` only for a complete list. Omit both when unknown. `comparison` is `same|tools-differ|count-differs|connection-differs|authorization-differs|unknown` and only compares reported names, connections or authorization hints.
+- No client commands that can connect to multiple servers run automatically. Inspect Claude Code `/mcp` or `claude mcp get <name>` for one verified target. With Codex use [an existing App Server's `mcpServerStatus/list`](https://learn.chatgpt.com/docs/app-server) with `threadId` and `serverName`. Check Cursor's MCP panel in the selected project. Keep ambiguous same-name sources unknown. Verify these paths, cache, policy, actual authorization and version differences during release candidate testing.
+- Diagnostics can consume advisory evidence from `agent_pack_capability_state.readiness(report, row)` or `readiness(probe_result)`. Both `agenthelm inventory --probe` and the project menu’s independent discovery action pass the filters and identifiers from the selected static inventory to `agent_pack_capability_probe.probe(home, projects, *, ref, project_id, revision, snapshot_id, clients=None, types="all", scope="all", trust_executable=None, client_record=None, prepare_probe=False, expect_target=None, trust_https=None, expand_tools=False)`. Verify the target digest and grant separate consent before starting an active probe. The project menu should check the exact source, time and required states by project and `ref`. Files, same-name matches, switches, independent discovery and imported reports cannot prove loading in the current session. Preserve unknown and direct the user to verify missing evidence.
+
+## Legacy single-project interface
+
+```
+agenthelm inventory [--output json|text] [--client claude|codex|cursor|agy|gemini|claude-desktop|all]... [--type skills|mcp|all]
                     [--scope project|user|all] [--project DIR] [--include-description] [--lang zh|en|auto]
 ```
 
-- By default it reads all three clients, all types and scopes; `--project` defaults to the current directory. `--scope project` also includes Claude's `local` level.
-- It writes no file, runs no client command line, reads no settings key and no token store. Exit code 0; 2 for argument errors. A missing file means the store does not exist; a present but corrupt file is recorded in `unknown[]` and never crashes the command.
+- By default it reads claude, codex, cursor and agy, all types and scopes; `--project` defaults to the current directory. `--scope project` also includes Claude's `local` level.
+- The default runs no client commands. Named clients may trigger the optional probe below. Exit code 0; 2 for argument errors. A missing file means the store does not exist; a present but corrupt file is recorded in `unknown[]` and never crashes the command.
 - `--output text` follows the interface language (`AGENTHELM_LANG` or `--lang`); JSON keys and values (including reason codes) are fixed English identifiers.
 - Description text is not printed by default; `--include-description` adds it as `frontmatter.description` (truncated to 1,536 characters).
 - Paths are abbreviated with `~` (home) and `<project>` (project root); a symlink target outside both stays absolute.
 
 ## Evidence level `evidence`
 
-`file` (read from a file), `setting` (read from a settings key), `cli` (asked the client command line), `unknown` (the official documentation gives no way to decide, or the file is corrupt). **This version produces only `file` and `unknown`**; `setting` and `cli` are reserved. An `unknown` entry takes part in no "takes effect" conclusion. The contract has no "removable" field; later commands give disposal advice separately and only when the evidence is sufficient.
+`file` (read from a file), `setting` (read from a settings key), `cli` (asked the client command line), `unknown` (the official documentation gives no way to decide, or the file is corrupt). **Legacy single-project entries produce only `file` and `unknown`**; `setting` and `cli` are reserved. An `unknown` entry takes part in no "takes effect" conclusion. The contract has no "removable" field; later commands give disposal advice separately and only when the evidence is sufficient.
 
 ## Top level
 
@@ -43,7 +128,7 @@ agenthelm inventory [--output json|text] [--client claude|codex|cursor|claude-de
 
 ## Entry reference `ref` and version compatibility
 
-- `ref` = `<kind>:<name>@<client>:<scope>`, `kind` being `skill` or `mcp`, for example `skill:pdf-notes@claude:user`, `mcp:github@claude:local`. For one client and scope, a Skill outside the "primary store" gets the suffix `#agents` (primary stores: Claude `~/.claude/skills` and `<project>/.claude/skills`; Codex `~/.codex/skills` and `<project>/.agents/skills`; Cursor `~/.cursor/skills` and `<project>/.cursor/skills`; the rest are `~/.agents/skills` and Cursor's `<project>/.agents/skills`), so a `ref` is unique within one output and does not change when other entries appear.
+- `ref` = `<kind>:<name>@<client>:<scope>`, `kind` being `skill` or `mcp`, for example `skill:pdf-notes@claude:user`, `mcp:github@claude:local`. For one client and scope, a Skill outside the "primary store" gets the suffix `#agents` (primary stores: Claude `~/.claude/skills` and `<project>/.claude/skills`; Codex `~/.codex/skills` and `<project>/.agents/skills`; Cursor `~/.cursor/skills` and `<project>/.cursor/skills`; the rest are `~/.agents/skills` and Cursor's `<project>/.agents/skills`), so several secondary stores may share a legacy reference. Use static references across projects.
 - Compatibility: **adding keys does not bump `schema_version`**; removing a key, changing a key's meaning or narrowing its value set does. A consumer that meets an unknown `schema_version` should degrade to "unavailable" and not guess field meanings; it should ignore unknown new keys.
 
 ## Summary and duplicates
@@ -75,7 +160,7 @@ The fingerprint is a digest of redacted arguments, so two entries with the same 
 
 ## Known trade-offs and limits
 
-- **Cursor's compatibility loading is deliberately not modelled**: design document #82 §2.3 records that Cursor also reads `~/.claude/skills` and `~/.codex/skills` (and the project's `.claude/skills` and `.codex/skills`). This version lists only Cursor's own stores (`~/.cursor/skills`, `~/.agents/skills`, `<project>/.cursor/skills`, `<project>/.agents/skills`). Reasons: the behaviour rests on one reading in #82 that was not re-read this time (**unconfirmed**); the official documentation states neither same-name precedence nor where the disable switch is stored; and modelling it would list one file under both `claude` and `cursor`, distorting the duplicate and byte-total figures. It can be added later as new keys or stores without changing existing keys. Cursor's Skill list and description-byte total may therefore be lower than what it actually loads.
+- Legacy counts exclude Cursor compatibility paths. Static inventory lists them as `compat`.
 - **The fingerprint is computed from redacted arguments**: `fingerprint` hashes `command+args` or `url` after credential values became `<redacted>`, so two entries that differ only in a redacted position (for example two different secrets in `args`, or different tokens in a URL query) get the same fingerprint and count as identical. This is the accepted price of a digest that cannot leak credentials; `has_inline_secret` flags such entries, and a duplicate verdict for them is a hint only.
 
 ## `unknown[]`
@@ -99,3 +184,11 @@ Path resolution supports macOS and Linux; Windows paths are described in documen
 ## The `cli` key (only when a client command was asked for)
 
 With `--client agy` (or `all`, and the program exists) the top level gains `cli`: `{<client>: {evidence, ok, reason, plugins[]}}`. `evidence` is `cli` (the client's own `plugin list --json` was read) or `unknown` (it could not be read; `reason` is one of `not-found`, `timeout`, `unreadable`, `nonzero-exit`, `too-large`, `unexpected-format`, and it is no evidence). Keys of `plugins[]`: `name`, `enabled`, `version`, `path`, `skills[]`, `mcp_servers[]`, `hooks[]` (the last three are names). A plain `inventory` runs no client command and has no such key.
+
+### User servers and the selected project
+
+A native Claude user MCP server keeps one global row with a null `project_id`. Its `project_enabled` map records [per-project disable settings](https://code.claude.com/docs/en/mcp#disable-a-server-without-removing-it) by observed project ID. An explicit disable for the selected project blocks both preview and execution before launch or connection. Absence leaves enablement unknown and proves neither approval nor loading. Refresh the snapshot after changes.
+
+Tool pagination can return 401 after a successful handshake. If both sides require authorization, retain both requirements and leave the total and comparison unknown. An authorization difference requires a complete list on one side and an authorization requirement or denial on the other.
+
+Import a tool list in a plain client report only with `Connected` and `complete=true`. A list accompanying an authentication requirement, disable or failed connection is rejected before probing. Cached SDK tools while disconnected do not count toward a current total.

@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "新版首次查找前识别旧 v3 台账丢失的收录选择，避免自动扩大扫描范围。",
+    "en": "Check for missing collection preferences in older v3 caches before the first lookup to avoid silently widening scope."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

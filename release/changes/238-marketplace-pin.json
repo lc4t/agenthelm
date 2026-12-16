@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "check 和 update 提示 Codex 市场固定旧标签的已确认差异。更新后逐项核对插件版本，部分升级不再报告为成功。",
+    "en": "Show confirmed older Codex marketplace pins in check and update. Verify plugin versions after an update and report incomplete upgrades."
+  },
+  "changes": [{
+    "scope": "agent-pack",
+    "level": "patch",
+    "actions": [],
+    "user_action_required": [],
+    "touches": [],
+    "default_for_existing": "on",
+    "template_changes": [],
+    "contracts": []
+  }],
+  "suite": null
+}

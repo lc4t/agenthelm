@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "旧版仅有展开路径的用户包需要核实原项目。旧记录无法区分新建与沿用的链接、目录或 MCP，替换需确认，退役须逐项处理。",
+    "en": "Verify the original project for legacy packages with only expanded paths. Indistinguishable kept and created links, directories and MCP entries require explicit replacement or individual manual retirement."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "major",
+      "actions": [
+        "私下备份归属记录、包、链接和实际配置。仅有展开路径的旧包须从可信历史核实原项目。用原 --project、--scope、--only 和 --project-store 预览 --verify-legacy，核对后用原参数附 --apply --expect-plan <本次摘要>，仅补录身份。",
+        "保留 pending 以及不能证明创建权的 MCP、Skill 链接和目录。需退役时逐项核实并手动处理。确需替换时按原选择预览 --replace-mcp 或 --replace-skills，核对后附 --apply --expect-plan <本次摘要>。只持续管理实际替换的新目标。",
+        "核对 applied 和 complete，载体未决时另行核实全局包。回退前停写并私下备份两处存储及状态。旧版写回会丢失按位置保存的证据，避免交替写入。仅在核对无后续修改后成套恢复对应快照。"
+      ],
+      "user_action_required": [
+        {
+          "what": "仅有展开路径的旧包需核实可信历史，并用 --verify-legacy 预览及摘要确认原项目。",
+          "session": "current"
+        },
+        {
+          "what": "无法证明创建权的旧条目需逐项手动退役。需要替换时按原范围预览 --replace-skills 或 --replace-mcp 并确认。",
+          "session": "current"
+        },
+        {
+          "what": "回退前备份归属、包与各实际存储。核对回退后是否有旧版写入，缺证据时保留原件并重新核实。",
+          "session": "current"
+        }
+      ],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": [
+        "agent-pack.native-sync",
+        "agent-pack.native-state"
+      ]
+    }
+  ],
+  "suite": null
+}

@@ -26,9 +26,35 @@
 
 `scope` 为插件名或 `suite`（安装器、站点和发布工具）。`summary` 允许字符串或完整的 `zh`/`en` 对。等级为 `patch`、`minor`、`major`。插件 major 表示不兼容并需要用户动作，必须填写 `actions` 与 `user_action_required`；minor 是值得发布说明的新能力，patch 是兼容修复或小改进。与严格 SemVer 的差异是小能力可归 patch；下游 npm `^` 范围仍承诺不含破坏性变更。
 
-声明沿用 `declaration: 2`：`actions` 是操作列表；`user_action_required` 为 `{"what":"操作", "session":"current|new"}` 的列表；`touches` 为用户项目路径或 Profile 字段；`default_for_existing` 为 `off|advisory|on`；`template_changes` 为 `{"path":"AGENTS.md", "class":"semantic|cosmetic"}` 的列表。语义模板变化作用于既有项目时必须有用户动作。路径应匹配内容包的来源路径或 `materializes` 路径，不能用无关路径占位。`contracts` 登记本次不兼容接口名，非空时必须声明 major；独立接口版本注册与依赖范围校验留待首次插件 major / 跨插件不兼容前实施。
+声明沿用 `declaration: 2`：`actions` 是操作列表；`user_action_required` 为 `{"what":"操作", "session":"current|new"}` 的列表；`touches` 为用户项目路径或 Profile 字段；`default_for_existing` 为 `off|advisory|on`；`template_changes` 为 `{"path":"AGENTS.md", "class":"semantic|cosmetic"}` 的列表。语义模板变化作用于既有项目时必须有用户动作。路径应匹配内容包的来源路径或 `materializes` 路径，不能用无关路径占位。`contracts` 登记本次不兼容接口名，非空时必须声明 major；本轮登记 `agent-pack.native-sync`、`agent-pack.native-state` 和 `agent-pack.runtime-use`，见下文。
 
 发布按每个插件全部片段的最高等级升一次；套件取最高等级，也可用片段 `suite` 调高。新增插件强制套件至少 minor，移除插件强制 major。内容包由匹配的 `template_changes` 独立计算：semantic 升 minor，cosmetic 升 patch，没有变化保持。新插件与新内容包从 `1.0.0` 起；功能分支添加的元数据版本为临时占位，发布器会覆盖。未变化插件保持版本。
+
+## 原生同步和运行时切换接口
+
+在提供模块顶层以 `INTERFACE_PROVIDES` 登记「全名、代号」，调用模块用 `INTERFACE_REQUIRES` 分别登记「全名、call/read/write、最低代号、最高代号」。两端都包含在范围内，代号为正整数。收据的 `STATE_SCHEMA` 描述磁盘格式，插件发行版由片段聚合得出，两者都不参与接口代号比较。具体调用点见 [接口版本与依赖范围设计](../docs/design/interface-versioning.md)。安装器伴随依赖与原生调用分开核对。
+
+`agent-pack.runtime-use` 单独约束公开的 `runtime use`。命令行分派 `agenthelm.py:run_runtime` 调用同包 `agenthelm_runtime.py:main`，由 `use` 预览或切换。代号指执行命令的宿主。v6.17.0 认可已安装目标后可切换，第 2 代在预览和应用时核查兼容性与本地状态，见[回退限制和恢复](../plugins/agent-pack/references/project-compatibility.md#回退限制和恢复)。目标版本、项目首页和原生状态的契约各自判断。
+
+用可信检出中的 `python3 -I scripts/release_interfaces.py <目录>` 静态核验解压目录、npm 的 runtime、已安装的运行时目录或独立 agent-pack 插件。无需目标的 Git 历史和发布目录。缺模块、缺声明、重复、未知或越界返回非零。检查器不导入目标代码，也不能证明实现行为或来源可信。改变确认、部分完成或归属语义时重放旧调用和收据，逐项审查调用方。
+
+- 功能门禁核对新增片段，同时从正式基线核对整批契约。仅已核实的 v6.17.0 正式提交在发布比较中映射为三项第 1 代。已登记的正式基线直接读声明。安装副本不补默认值。首次接入前，单有消费要求不能发布。
+- 在同一集成范围提交提供代号、消费范围、受影响的回归和对应提供方 major 片段。升代集合与 `contracts` 逐项一致。不得把同一接口报两次、删除或降级，也不能只靠调高插件等级补报。兼容片段的名单保持为空。单独调高套件等级不改变接口。
+- 候选重读待发片段，正式版重读本轮归档，重算计划并核对已绑定源码和迁移。旧宿主显示 `summary` 和 `actions`。把适用条件和最重要的升级提示放在不兼容摘要开头，窗口外只剩最多 80 字符。对每个 major 明列操作和 `user_action_required` 中的 `what`、`session`，不能借用同批兼容片段的操作。迁移汇总继续沿用原格式。
+
+### 同一升代的补充动作
+
+一个接口在同一批次只由提供方的一个 major 片段用 `contracts` 登记。若该升代另有必须单列的破坏性动作，提供方可新增 major 片段，保留 `contracts: []`，在同一条 `changes` 记录里填写 `supplement`。补充必须自带 `actions` 和明确 `what`、`session` 的 `user_action_required`。仅有补充无法升代。
+
+- `contract` 填主登记中的接口全名，`generation` 填本次实际提供的整数代号。相对正式基线必须发生真实升代。允许主登记已在功能起点中，禁止借用历史、其他插件或另一代的登记。每个接口本批最多补充一次。
+- `lead` 是该插件本批的升级提示，多个补充须一致。用单行中文概括所有主要风险，最多 79 字符，为窗口外的省略号留一位。完整说明仍保留所有摘要和动作。旧宿主只从 `actions` 读取操作，关键参数和适用条件要放在这里。
+- 可选的 `clarifies` 逐字引用同一插件本批早期片段的 `summary`（`zh` 和 `en`）。只能匹配唯一一条没有动作、用户操作、触及路径或模板变化的 patch。生成的迁移说明与变更日志会标明早期措辞已被补充修订，保留原文和原片段。
+
+例如 `agent-pack.native-sync` 第 2 代仅对真实冲突替换新增摘要确认。已预览的脚本保留原授权，提交时多传 `--expect-plan` 或 `expectPlan`。原先直接替换的脚本多做一次预览。常规受管更新不加步骤，旧记录的 `--verify-legacy` 核实和摘要要求不变。
+
+**Additional actions for an interface upgrade.** Register the upgrade once in the provider’s own major fragment. A separate major with empty `contracts` may reference that registration via `supplement.contract` and the actual new `supplement.generation`. Give it its own actions and required user steps. Each interface allows one such reference within the same release. Use the same single-line `lead` of at most 79 characters across supplements to cover all major risks. An optional `clarifies` quotes one earlier bilingual summary from an action-free patch in the same scope. Generated notes retain that text with its revised status. The migration format stays unchanged.
+
+For native sync generation 2, keep replacement permission and pass the reviewed digest with `--expect-plan` or `expectPlan` for actual conflicts. Direct replacements need one extra preview. Routine managed updates and existing `--verify-legacy` checks are unchanged.
 
 ## 两道门禁
 
@@ -87,6 +113,6 @@ CI 的各套件和升级矩阵在 Python 设置成功且任务未取消时分别
 
 ## 工具失效时
 
-所有生成文件均为普通 JSON / Markdown。可依据片段手工改载体和历史记录，再运行兼容的 `python3 scripts/release_meta.py --write` 与 `check-release` 验证；不要绕过同一个发布门禁。正式发布需有可审查的 `release/history/<版本>/plan.json`。首次三次正式发布后复盘手改载体数、耗时和发布 diff；未达到零手改或维护成本过大时，应简化实现。依赖范围、接口常量注册、迁移窗口与 promote 自动化均不在本次核心实现内。
+所有生成文件均为普通 JSON / Markdown。可依据片段手工改载体和历史记录，再运行兼容的 `python3 scripts/release_meta.py --write` 与 `check-release` 验证；不要绕过同一个发布门禁。正式发布需有可审查的 `release/history/<版本>/plan.json`。首次三次正式发布后复盘手改载体数、耗时和发布 diff；未达到零手改或维护成本过大时，应简化实现。登记接口与迁移窗口按本文独立校验，其他接口需按实际依赖另行设计。
 
 自动化验证在临时 Git 仓库演练多个片段并行、确定性版本、候选重复生成、正式归档与失败回滚。真实 GitHub Release/npm 暂存/2FA/Pages/保护规则需维护者在实际发布时验收，本 PR 不执行这些外部动作。

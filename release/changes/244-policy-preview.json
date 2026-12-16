@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "图谱和维护菜单在确认前复核项目与收录策略。菜单 5 可只读预览索引，完整检查需显式选择。已拒绝的旧序号须重新查找。",
+    "en": "Recheck the project and policy before menu confirmation. Menu 5 previews the index without side effects and runs full checks on request. Search again after a rejected policy."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

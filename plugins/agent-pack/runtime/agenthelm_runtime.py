@@ -7,7 +7,7 @@
     候选版带后缀（6.11.0-rc.2），正式版不带（6.11.0），两者不会共用目录
 
 项目根启动器先找 ``current/bin/agenthelm``，所以装好后打开菜单不联网、不经过 npx。
-同一版本装好后不再改写；新版本装在旁边并切换 ``current``，旧版本保留，可用 ``use`` 切回。
+同一版本装好后不再改写；新版本装在旁边并切换 ``current``，旧版本保留，可用 ``use`` 切回兼容版本。
 来源三选一：本命令所在的发布内容（npm 包、发布包或仓库检出）、``--from-release``
 （联网下载发布包并核对摘要）、``--source``（本地目录或 .tar.gz，离线用）。
 写操作默认只预览，``--apply`` 才执行。只在 macOS 与 Linux 上验证过。
@@ -21,12 +21,18 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import sys
 import tempfile
 from datetime import UTC, datetime
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
+import agenthelm_project
+from agenthelm_project import RuntimeInstallError
 from i18n_agent_pack import _  # noqa: E402
+
+INTERFACE_PROVIDES = (("agent-pack.runtime-use", 2),)
 
 PLUGINS = ("agent-pack", "agents-init", "opinion-manager", "project-orchestrator")
 SKIP_PARTS = {"tests", "__pycache__", ".DS_Store", "node_modules"}
@@ -54,13 +60,6 @@ exit 3
 """
 
 
-class RuntimeInstallError(Exception):
-    def __init__(self, message: str, next_steps: list[str] | None = None, *, download: bool = False) -> None:
-        super().__init__(message)
-        self.next_steps = next_steps or []
-        self.download = download
-
-
 # ---------------------------------------------------------------- locations
 
 def data_root(env: Any) -> Path:
@@ -83,8 +82,8 @@ def bundled_root() -> Path | None:
 
 
 def _is_release_root(root: Path) -> bool:
-    return (root / "index.json").is_file() and all((root / "plugins" / name / "plugin.json").is_file()
-                                                    for name in PLUGINS)
+    return _checked_path(root, "index.json").is_file() and all(
+        _checked_path(root, Path("plugins") / name / "plugin.json").is_file() for name in PLUGINS)
 
 
 def running_from(env: Any) -> str:
@@ -105,16 +104,64 @@ def running_from(env: Any) -> str:
 
 # ---------------------------------------------------------------- source description
 
+def _unsafe_path():
+    return agenthelm_project.IncompatibleRuntime(
+        _("目标运行时内容或入口无法核实，已阻止切换。请保留现场并核对兼容安装。"))
+
+
+def _checked_path(root: Path, relative: Path | str, *, directory: bool = False) -> Path:
+    """Check from the distribution root down, including intermediate components, before any read."""
+    parts = Path(relative).parts
+    path = root
+    try:
+        if root.parent.name == "runtimes" and root.parent.is_symlink():
+            raise _unsafe_path()
+        for i, part in enumerate(("", *parts)):
+            path = path / part
+            try:
+                mode = path.lstat().st_mode
+            except FileNotFoundError:
+                break  # optional metadata or an installation not yet present
+            expected = stat.S_ISDIR if directory or i < len(parts) else stat.S_ISREG
+            if not expected(mode):
+                raise _unsafe_path()
+    except OSError as exc:
+        raise _unsafe_path() from exc
+    return root / relative
+
+
+def _check_layout(root: Path) -> None:
+    _checked_path(root, MANIFEST)
+    _checked_path(root, "index.json")
+    for name in PLUGINS:
+        plugin = Path("plugins") / name
+        _checked_path(root, plugin / "plugin.json")
+        _checked_path(root, plugin / "runtime", directory=True)
+
+
 def _shipped_files(root: Path) -> list[Path]:
+    _check_layout(root)
     files = []
     for name in PLUGINS:
         base = root / "plugins" / name
         for path in sorted(base.rglob("*")):
             relative = path.relative_to(root)
-            if path.is_file() and not path.is_symlink() and not (set(relative.parts) & SKIP_PARTS) \
-                    and path.suffix != ".pyc":
+            if set(relative.parts) & SKIP_PARTS or path.suffix == ".pyc":
+                continue
+            if path.is_symlink():
+                raise _unsafe_path()
+            if path.is_file():
                 files.append(relative)
     return files
+
+
+def _adjacent_test(path: Path) -> bool:
+    return fnmatchcase(path.name, "test_*.py")
+
+
+def _install_files(root: Path) -> list[Path]:
+    # Match npm's sync-runtime.mjs after checking all paths, including links named like tests.
+    return [path for path in _shipped_files(root) if not _adjacent_test(path)]
 
 
 _PRERELEASE = r"\d+\.\d+\.\d+-[0-9A-Za-z][0-9A-Za-z.-]*"
@@ -133,8 +180,7 @@ def release_label(root: Path, version: str) -> str:
     manifest = _read_manifest(root)
     if manifest and isinstance(manifest.get("version"), str):
         candidates.append(manifest["version"])
-    package = root.parent / "package.json"
-    if root.name == "runtime" and package.is_file():
+    if root.name == "runtime" and (package := _checked_path(root.parent, "package.json")).is_file():
         try:
             data = json.loads(package.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -170,35 +216,64 @@ def running_label(root: Path | None = None) -> str | None:
     """
     root = root if root is not None else Path(__file__).resolve().parents[3]
     try:
-        index = json.loads((root / "index.json").read_text(encoding="utf-8"))
+        index = json.loads(_checked_path(root, "index.json").read_text(encoding="utf-8"))
         version = str(index.get("plugin", {}).get("version") or "")
     except (OSError, ValueError, AttributeError):
         return None
     return release_label(root, version) if version else None
 
 
-def describe(root: Path) -> dict:
+def _release_info(root: Path) -> dict:
+    try:
+        return _read_release_info(root)
+    except (OSError, ValueError, AttributeError, TypeError) as exc:
+        raise _unsafe_path() from exc
+
+
+def _read_release_info(root: Path) -> dict:
+    _check_layout(root)
     if not _is_release_root(root):
         raise RuntimeInstallError(_("{0} 不是 agenthelm 发布内容（缺少 index.json 或 plugins/<插件>）").format(root),
                             [_("--source 指向仓库检出、解压后的发布包目录或 .tar.gz 发布包")])
-    index = json.loads((root / "index.json").read_text(encoding="utf-8"))
+    index = json.loads(_checked_path(root, "index.json").read_text(encoding="utf-8"))
     version = str(index.get("plugin", {}).get("version") or "")
     if not version:
         raise RuntimeInstallError(_("{0}/index.json 没有发布版本号").format(root))
-    digest = hashlib.sha256()
-    files = _shipped_files(root)
-    for relative in files:
-        digest.update(relative.as_posix().encode("utf-8") + b"\0" + (root / relative).read_bytes() + b"\0")
-    plugins = {name: json.loads((root / "plugins" / name / "plugin.json").read_text(encoding="utf-8")).get("version")
-               for name in PLUGINS}
-    return {"version": release_label(root, version), "release_version": version, "plugins": plugins,
-            "digest": digest.hexdigest(), "files": len(files)}
+    if version in (".", "..") or Path(version).name != version or "\0" in version:
+        raise _unsafe_path()
+    plugins = {}
+    for name in PLUGINS:
+        manifest = _checked_path(root, Path("plugins") / name / "plugin.json")
+        plugins[name] = json.loads(manifest.read_text(encoding="utf-8")).get("version")
+    return {"version": release_label(root, version), "release_version": version, "plugins": plugins}
+
+
+def _contents(root: Path, *, install_target: Path | None = None) -> dict:
+    try:
+        # Old installers can include adjacent tests even in a newer release. Require the
+        # full source for such a target. Staging and installed checks always use all files.
+        if install_target is None or (install_target.is_dir() and
+                                      any(_adjacent_test(p) for p in _shipped_files(install_target))):
+            files = _shipped_files(root)
+        else:
+            files = _install_files(root)
+        digest = hashlib.sha256()
+        for relative in files:
+            digest.update(relative.as_posix().encode("utf-8") + b"\0" + _checked_path(root, relative).read_bytes() + b"\0")
+        return {"digest": digest.hexdigest(), "files": len(files)}
+    except (OSError, ValueError) as exc:
+        raise _unsafe_path() from exc
+
+
+def describe(root: Path) -> dict:
+    """Verify every file in a staged or installed copy, regardless of which installer created it."""
+    return {**_release_info(root), **_contents(root)}
 
 
 def _read_manifest(directory: Path) -> dict | None:
     try:
-        data = json.loads((directory / MANIFEST).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        data = json.loads(_checked_path(directory, MANIFEST).read_text(encoding="utf-8"))
+    except (OSError, ValueError, RuntimeInstallError):
         return None
     return data if isinstance(data, dict) else None
 
@@ -206,7 +281,7 @@ def _read_manifest(directory: Path) -> dict | None:
 def installed(env: Any) -> list[dict]:
     base = runtimes_dir(env)
     found = []
-    if base.is_dir():
+    if not base.is_symlink() and base.is_dir():
         for directory in sorted(base.iterdir()):
             manifest = _read_manifest(directory) if directory.is_dir() and not directory.name.startswith(".") else None
             if manifest:
@@ -218,8 +293,9 @@ def current(env: Any) -> dict | None:
     link = current_link(env)
     if not link.is_symlink():
         return None
-    manifest = _read_manifest(link)
-    return {**manifest, "path": str(link.resolve())} if manifest else None
+    target = link.parent / os.readlink(link)
+    manifest = _read_manifest(target)
+    return {**manifest, "path": str(target.resolve())} if manifest else None
 
 
 def release_version(latest: dict | None) -> str | None:
@@ -271,10 +347,147 @@ def _newer(candidate: str, existing: str) -> bool:
 
 # ---------------------------------------------------------------- plan and apply
 
+def _project_interface(root: Path) -> str | None:
+    plugin = root / "plugins" / "project-orchestrator"
+    try:
+        _check_layout(root)
+    except RuntimeInstallError:
+        return None
+    if not (plugin / "plugin.json").is_file():
+        return None
+    return agenthelm_project.interface(plugin)
+
+
+def _no_asset_state(env: Any) -> bool:
+    """A user-wide switch affects every project. Never inspect or remove individual caches."""
+    if env.get("HOME") and Path(env.get("HOME")) != env.home:
+        return False  # a different --home cannot establish the caller's cache boundary
+    for key, default in (("XDG_CACHE_HOME", ".cache"), ("XDG_STATE_HOME", ".local/state")):
+        if os.environ.get(key) and not env.get(key):
+            return False
+        for base in {env.home / default, Path(env.get(key) or env.home / default)}:
+            if not base.is_absolute():
+                return False
+            try:
+                if (base / "agenthelm").is_symlink():
+                    return False
+                (base / "agenthelm/assets").lstat()
+            except FileNotFoundError:
+                continue
+            except OSError:
+                return False
+            return False
+    return True
+
+
+def _no_native_state(home: Path) -> bool:
+    """Only names in the effective home's dedicated receipt directory matter.
+
+    A plain package receipt may contain project_receipts or be a 6.17 claim.
+    Open directory components without following links. Never read a receipt,
+    project, client configuration or backup to decide if rollback is safe.
+    """
+    if not home.is_absolute():
+        return False
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = None
+    try:
+        for part in (home, ".claude", "agent-pack", "state"):
+            try:
+                child = os.open(part, flags, dir_fd=fd)
+            except FileNotFoundError:
+                return True
+            if fd is not None:
+                os.close(fd)
+            fd = child
+            mode = os.fstat(fd).st_mode
+            if not mode & 0o444 or not mode & 0o111:
+                return False
+        with os.scandir(fd) as entries:
+            return not any(re.fullmatch(r"[a-z0-9-]+(?:\.p-[^.]+)?\.json", entry.name, re.I | re.ASCII)
+                           for entry in entries)
+    except OSError:
+        return False
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def _target_manifest(target: Path) -> dict | None:
+    # current is a link by design. An installed version and its manifest must not be.
+    _checked_path(target, MANIFEST)
+    return _read_manifest(target)
+
+
+def _intact(root: Path, expected_digest: str | None) -> bool:
+    """Verify the installed copy again, including a target already present at plan time."""
+    try:
+        shim = _checked_path(root, "bin/agenthelm")
+        manifest = _target_manifest(root)
+        return bool(manifest and manifest.get("version") == root.name
+                    and (expected_digest is None or manifest.get("digest") == expected_digest)
+                    and shim.is_file() and os.access(shim, os.X_OK)
+                    and shim.read_bytes() == SHIM.format(version=root.name).encode()
+                    and describe(root)["digest"] == manifest.get("digest"))
+    except (OSError, ValueError, TypeError, AttributeError, RuntimeInstallError):
+        return False
+
+
+def _native_compatible(root: Path, *, legacy: bool) -> bool:
+    """Check the target against both its own consumers and the executing host's requirements."""
+    _check_layout(root)
+    try:
+        import agent_pack_interfaces as contracts
+        supplied, required = contracts.inspect_plugin(root / "plugins/agent-pack")
+        problems = contracts.range_problems(supplied, required)
+        if not required or problems:
+            raise ValueError(problems[0] if problems else "missing agent-pack")
+        # A self-consistent older distribution can still discard existing ownership.
+        # These roles cover native calls, receipt reads and writes, and guarded switching.
+        roles = {"agent_pack_config", contracts.PROVIDER, "agenthelm"}
+        _local, trusted = contracts.inspect_runtime(Path(__file__).resolve().parent, modules=roles)
+        return not contracts.range_problems(supplied, trusted)
+    except (ImportError, AttributeError, OSError, ValueError, SyntaxError, RuntimeError) as exc:
+        if legacy:
+            return False
+        raise agenthelm_project.IncompatibleRuntime(
+            _("原生接口不兼容，请从同一安装重新加载 agent-pack。{0}").format(exc)) from exc
+
+
+def _preflight(root: Path, env: Any, *, explicit: bool = False, installed: bool = False,
+               expected_digest: str | None = None) -> str | None:
+    """Share the same decision across preview, installation and final activation."""
+    _check_layout(root)
+    capability = _project_interface(root)
+    legacy = capability == "items"
+    if capability != "static" and not (legacy and explicit and installed and _no_asset_state(env)):
+        raise agenthelm_project.IncompatibleRuntime(
+            _("目标 project-orchestrator 不兼容或无法排除旧版复用资料状态的隐私风险，已阻止切换。"),
+            [agenthelm_project.upgrade()])
+    if installed and not _intact(root, expected_digest):
+        raise agenthelm_project.IncompatibleRuntime(
+            _("目标运行时内容或入口无法核实，已阻止切换。请保留现场并核对兼容安装。"))
+    compatible = _native_compatible(root, legacy=legacy)
+    if not compatible:
+        if (env.get("HOME") and Path(env.get("HOME")) != env.home) or not _no_native_state(env.home):
+            raise agenthelm_project.IncompatibleRuntime(
+                _("目标无法安全处理现有或无法排除的原生归属记录，已阻止切换。请保留记录并选用兼容版本。"))
+        return _("旧版可能误认同名项目的归属或覆盖原生收据。仅核对本次主目录，请停用旧写入器并另查自定义主目录。旧首页和资料隐私保护可能不完整，仅在隔离环境使用。")
+    if legacy:
+        return _("旧版首页可能执行事项工具，重扫也会忽略新版隐私选择。仅在隔离环境使用，勿打开受保护的项目。")
+    return None
+
+
 def plan(env: Any, root: Path, origin: str, *, link_bin: Path | None = None, use: bool = False) -> dict:
-    info = describe(root)
+    info = _release_info(root)
     target = runtimes_dir(env) / info["version"]
-    existing = _read_manifest(target)
+    existing = _target_manifest(target)
+    if existing:
+        # Check the installed copy against its original digest before selecting source files.
+        _preflight(target, env, installed=True, expected_digest=existing.get("digest"))
+    elif target.exists():
+        raise _unsafe_path()  # A missing or unreadable receipt cannot establish a fresh install.
+    info.update(_contents(root, install_target=target))
     active = current(env)
     if existing and existing.get("digest") != info["digest"]:
         raise RuntimeInstallError(_("运行时 {0} 已安装，但内容与来源不同（来源：{1}）").format(info['version'], origin),
@@ -283,6 +496,7 @@ def plan(env: Any, root: Path, origin: str, *, link_bin: Path | None = None, use
                              _("候选版（-rc.N）与正式版内容不同时，用发布包或 npm 包安装会得到带后缀的目录；从仓库检出安装分不出后缀，需要先移走旧目录")])
     writes = []
     if not existing:
+        _preflight(root, env)
         writes.append({"path": str(target), "scope": _("用户数据目录（新版本，旧版本保留）")})
     prerelease = is_prerelease(info["version"])
     wants = not active or active.get("version") != info["version"]
@@ -318,11 +532,11 @@ def apply(env: Any, planned: dict, root: Path) -> dict:
     if planned["install"]:
         staging = Path(tempfile.mkdtemp(prefix=f".{planned['version']}-", dir=base))
         try:
-            for relative in _shipped_files(root):
+            for relative in _install_files(root):
                 destination = staging / relative
                 destination.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(root / relative, destination)
-            shutil.copy2(root / "index.json", staging / "index.json")
+                shutil.copy2(_checked_path(root, relative), destination)
+            shutil.copy2(_checked_path(root, "index.json"), staging / "index.json")
             if describe(staging)["digest"] != planned["digest"]:
                 raise RuntimeInstallError(_("复制后的内容与来源摘要不一致，已放弃安装"))
             shim = staging / "bin" / "agenthelm"
@@ -338,7 +552,7 @@ def apply(env: Any, planned: dict, root: Path) -> dict:
             shutil.rmtree(staging, ignore_errors=True)
             raise
     if planned["switch"]:
-        _switch(env, target)
+        _switch(env, target, expected_digest=planned["digest"])
     if planned["link"]:
         link = Path(planned["link"])
         link.parent.mkdir(parents=True, exist_ok=True)
@@ -355,20 +569,25 @@ def apply(env: Any, planned: dict, root: Path) -> dict:
                 "rollback": None}
     shim = current_link(env) / "bin" / "agenthelm"
     verified = bool(active and active["version"] == planned["version"] and os.access(shim, os.X_OK))
+    previous = planned["previous"]
+    rollback = None
+    if (isinstance(previous, str) and previous not in ("", ".", "..", planned["version"])
+            and Path(previous).name == previous and _project_interface(base / previous) == "static"):
+        rollback = f"agenthelm runtime use {previous} --apply"
     return {"ok": verified, "version": planned["version"], "current": active, "switched": bool(planned["switch"]),
             "verify": (_("重新读取：当前运行时 {0}，命令 {1}").format(planned['version'], shim) if verified
                        else _("回读不一致：请运行 agenthelm runtime status 查看")),
-            "rollback": f"agenthelm runtime use {planned['previous']} --apply" if planned["previous"]
-            and planned["previous"] != planned["version"] else None}
+            "rollback": rollback}
 
 
-def _switch(env: Any, target: Path) -> None:
+def _switch(env: Any, target: Path, *, explicit: bool = False, expected_digest: str | None = None) -> str | None:
     link = current_link(env)
-    temporary = link.with_name(f".current.{os.getpid()}")
-    if temporary.is_symlink() or temporary.exists():
-        temporary.unlink()
-    temporary.symlink_to(Path("runtimes") / target.name)
-    os.replace(temporary, link)
+    with tempfile.TemporaryDirectory(prefix=".switch-", dir=link.parent) as staging:
+        temporary = Path(staging) / "current"
+        temporary.symlink_to(Path("runtimes") / target.name)
+        warning = _preflight(target, env, explicit=explicit, installed=True, expected_digest=expected_digest)
+        os.replace(temporary, link)
+    return warning
 
 
 def use(env: Any, version: str, *, apply_change: bool) -> dict:
@@ -376,15 +595,19 @@ def use(env: Any, version: str, *, apply_change: bool) -> dict:
         raise RuntimeInstallError(_("版本号必须是单个目录名（不能含路径分隔符或 ..）：{0}").format(version),
                                   [_("agenthelm runtime status 可以看到已安装的版本")])
     target = runtimes_dir(env) / version
-    if not _read_manifest(target):
+    if not _target_manifest(target):
         versions = _("、").join(item["version"] for item in installed(env)) or _("（无）")
         raise RuntimeInstallError(_("没有安装运行时 {0}").format(version), [_("已安装：{0}").format(versions)])
     active = current(env)
     result = {"version": version, "previous": active.get("version") if active else None, "applied": False}
     if apply_change:
-        _switch(env, target)
+        warning = _switch(env, target, explicit=True)
         result["applied"] = True
         result["current"] = current(env)
+    else:
+        warning = _preflight(target, env, explicit=True, installed=True)
+    if warning:
+        result["warning"] = warning
     return result
 
 
@@ -393,7 +616,10 @@ def use(env: Any, version: str, *, apply_change: bool) -> dict:
 def resolve_source(host: Any, env: Any, args: argparse.Namespace, workdir: Path, *, prefer_release: bool) -> tuple[Path, str, str | None]:
     """Return (root, origin text, version-source line); the line is None unless latest.json was consulted."""
     if args.source is not None:
-        source = args.source.expanduser().resolve()
+        source = args.source.expanduser()
+        if source.is_symlink():
+            raise _unsafe_path()
+        source = source.resolve()
         if source.is_file():
             extracted = workdir / "source"
             extracted.mkdir()
@@ -482,15 +708,17 @@ def main(argv: list[str], host: Any) -> int:
             _print({"ok": True, **data}, args.output, lines)
             return 0
         if args.action == "use":
-            result = use(env, args.version, apply_change=args.apply)
+            result = host.checked_runtime().use(env, args.version, apply_change=args.apply)
             lines = [_("{0}：{1} → {2}").format(_('已切换') if result['applied'] else _('将切换'), result['previous'], result['version'])]
+            if result.get("warning"):
+                lines.insert(0, result["warning"])
             if not args.apply:
                 lines.append(_("以上为预览；加 --apply 执行。"))
             _print({"ok": True, **result}, args.output, lines)
             return 0
         with tempfile.TemporaryDirectory(prefix="agenthelm-runtime-") as temporary:
             root, origin, source_line = resolve_source(host, env, args, Path(temporary), prefer_release=args.action == "update")
-            planned = plan(env, root, origin, link_bin=args.link_bin, use=args.use)
+            planned = host.checked_runtime().plan(env, root, origin, link_bin=args.link_bin, use=args.use)
             lines = [_("运行时 {0}（来源：{1}）").format(planned['version'], origin)]
             if source_line:
                 lines.append(source_line)
@@ -506,7 +734,7 @@ def main(argv: list[str], host: Any) -> int:
                     lines.append(_("以上为预览；加 --apply 执行。"))
                 _print({"ok": True, "applied": False, "plan": planned}, args.output, lines)
                 return 0
-            result = apply(env, planned, root)
+            result = host.checked_runtime().apply(env, planned, root)
         lines.append(("  " + result["verify"]))
         if result["rollback"]:
             lines.append(_("  回到旧版本：{0}").format(result['rollback']))

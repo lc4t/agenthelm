@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "旧脚本直接替换 Claude 原生同步冲突会被拒绝。已预览只需回传摘要，直接替换多一次预览。无冲突的受管更新保持原样。",
+    "en": "Old scripts that directly replace Claude native conflicts now fail. Pass the reviewed digest or add one preview for direct replacements. Conflict-free managed updates are unchanged."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "major",
+      "actions": [
+        "升级前暂停旧写入脚本，核实命令和 MCP 服务均已更新。Claude 原生 sync / reconcile 和 agent_pack_sync / agent_pack_reconcile 实际替换冲突时须保留替换授权并确认摘要。独立旧程序仍能按旧规则写入。",
+        "已有预览请核对 operations 和 management 中的范围、目标及后续更新和退役权限。在原 --apply 命令上加 --expect-plan <该次 plan_digest>，MCP 在 apply=true 时多传 expectPlan。原来直接替换的脚本先多做一次预览，保留替换选项，去掉 --apply 或设 apply=false。计划有变须重新核对，禁止自动补签或降级重试。",
+        "Pause old writers and verify both the command and MCP service have been updated. Claude native sync / reconcile and agent_pack_sync / agent_pack_reconcile require both replacement permission and the reviewed digest for conflicts. Standalone older writers still follow their own rules.",
+        "Review scope, targets and future update and retirement rights in operations and management. Add --expect-plan <reviewed plan_digest> to the original --apply command or pass expectPlan with apply=true. Direct replacement scripts need one extra preview with the same replacement options and no --apply or with apply=false. Review changed plans again. Never auto-confirm or retry without confirmation.",
+        "仅实际替换冲突新增摘要要求。常规受管更新不加步骤。旧记录的 --verify-legacy 核实和摘要确认要求不变。Only actual conflict replacements gain a digest requirement. Routine managed updates need no extra step. Existing --verify-legacy review and digest requirements still apply."
+      ],
+      "user_action_required": [
+        {
+          "what": "更新直接替换 Claude 冲突的旧自动化。保留授权，先预览，核对后用 --expect-plan 或 expectPlan 回传本次 plan_digest。Update Claude conflict replacement scripts to keep permission, preview and pass the reviewed plan_digest via --expect-plan or expectPlan.",
+          "session": "current"
+        }
+      ],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": [],
+      "supplement": {
+        "contract": "agent-pack.native-sync",
+        "generation": 2,
+        "lead": "旧收据请先核实归属，资料或原生记录可能阻止回退。Claude 冲突替换须先预览，再传 --expect-plan 或 expectPlan。常规受管更新不变。",
+        "clarifies": {
+          "zh": "原生预览给出本次确认摘要，拒绝无效或空的显式确认。保留无摘要直接调用及其跨进程限制。",
+          "en": "Show how to confirm the reviewed native preview and reject invalid or null confirmations. Direct calls without a digest still cannot verify a previous preview."
+        }
+      }
+    }
+  ],
+  "suite": null
+}

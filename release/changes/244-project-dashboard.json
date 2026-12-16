@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "项目首页新增离线状态概览和版本化 JSON，按权限汇总事项、检查、资料图谱与技能和 MCP 证据。首页不再启动事项适配器，需要时显式运行 progress。",
+    "en": "Add an offline project home and versioned JSON for visible progress, checks, graph, Skills and MCP evidence. Home no longer runs item adapters. Use progress explicitly when needed."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "minor",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

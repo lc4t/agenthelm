@@ -145,3 +145,19 @@ Project Profile 顶层 `language` 决定工具新写入文件的语言；缺省�
 - 区块原文、修改、丢失与过期继续由 `region:<文件>#<ID>` 报告。运行初始化器的 `--mode region` 预览；确认后加 `--apply`，仅更新完整区块并先备份。区块被用户修改后仍须逐个 `--keep` / `--accept <文件>#<ID>`。
 - `--mode refresh --diff AGENTS.md` 只显示已登记区块的差异。整文件 `--accept` / `--merge` 会拒绝并指向 `--mode region`，避免覆盖区块外原文。需要显式补充新受管区块（例如旧项目的隐私约定）时仍可使用 `--append AGENTS.md`。
 - 内容锁的 `regions` 保留各区块的摘要；这类文件不再记录整文件 `files` / `file_versions` 基线。旧锁兼容读取，只有用户执行刷新 `--apply` 时才清除旧整文件基线，预览与检查均不写盘。历史 `content:<文件>` 保留决定原样保留为审计记录，不因整文件模板变化而重新追问；区块决定使用独立的区块指纹。
+
+## 运行时回退与原生同步
+
+从 6.17 升级或切回旧版前，先停下仍会写入的旧脚本和后台 MCP 服务，单独备份配置与归属记录。用可信新版运行 `agenthelm runtime status --offline`，核对命令来源、当前版本和已安装版本。新版只核对本次环境的资料状态和当前进程有效主目录下的原生归属记录。用过 `--home` 或工具的 `home` 参数时，另行核对每个主目录。独立运行的旧程序仍可切换、重扫源文件或覆盖记录。
+
+**回退。** 用 `agenthelm runtime use <版本>` 预览，确认兼容后加 `--apply`。新版会再次检查安装是否完整、目标能否安全处理本机资料索引、查询序号和 Claude 原生归属记录。检查不通过或无法核实时，切换会被拒绝（退出码 2）。请保留当前版本和所有记录，改选兼容版本。切换程序不会恢复数据。
+
+**Claude Code 原生同步。** `sync` 和 `reconcile` 仅在实际替换冲突项时新增摘要要求。已核实的受管更新沿用原步骤。没有冲突时，即使传入 `--replace`、`--replace-mcp` 或 `--replace-skills` 也不新增摘要要求。
+
+1. 保持原项目、范围、类型、存储和替换选项，去掉 `--apply` 预览。已有预览的脚本可复用该次结果。
+2. 逐项核对冲突目标、替换内容和后续管理范围。确认后，用原参数加 `--apply --expect-plan <摘要>`，传入已审预览的 `plan_digest`。MCP 工具先预览，核对后用 `apply=true` 和 `expectPlan` 传入同一摘要。
+3. 若计划变化，重新预览并核对。勿自动重取摘要后重试。
+
+若需补录旧安装身份，仍须在命令行用 `--verify-legacy` 单独预览并用该次摘要确认。补录不授权替换。应用后请核对实际结果，`complete=false` 或 `pending` 非空表示仍有未完成项。
+
+随包的[项目入口升级与回退](plugins/agent-pack/references/project-compatibility.md)说明静态首页、旧脚本和资料状态的处理。[原生同步的升级与回退](plugins/agent-pack/references/native-interfaces.md)说明如何核实归属、检查未完成项和恢复备份。

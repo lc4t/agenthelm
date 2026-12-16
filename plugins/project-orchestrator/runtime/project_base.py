@@ -5,11 +5,11 @@ project_menu）不关心数据从哪来。
 """
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 from typing import Any
-from i18n_orchestrator import _  # noqa: E402
+
+import private_paths
 from i18n_orchestrator import _  # noqa: E402
 
 # 运行时支持的项目入口接口版本范围；项目在 Profile 的 entry.api 声明自己需要的版本。
@@ -39,9 +39,10 @@ def find_profile_root(start: Path | None, explicit: bool) -> Path:
     for candidate in candidates:
         if (candidate / PROFILE).is_file():
             return candidate
-    where = str(base) if explicit else _("{0} 及其上级目录").format(base)
+    where = _("项目目录") if explicit else _("{0} 及其上级目录").format(".")
     raise EntryError(_("{0}里没有 agenthelm 项目（缺少 {1}）").format(where, PROFILE), "not-a-project",
                      [_("到项目目录里运行，或用 --project <目录> 指定"),
+                      _("普通目录：agenthelm project extensions static"),
                       _("新项目：用 agents-init 初始化（会生成项目入口）"),
                       _("只想看看效果：agenthelm project --demo study")])
 
@@ -51,12 +52,13 @@ def read_profile(root: Path) -> dict:
     if path.is_symlink():
         raise EntryError(_("拒绝符号链接：{0}").format(PROFILE), "profile-invalid")
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        data = private_paths.read_config(path)
+    except OSError as exc:
+        raise EntryError(_("项目配置路径不可读取"), "profile-invalid",
+                         [_("检查 {0} 是否为合法 JSON").format(PROFILE)]) from exc
+    except ValueError as exc:
         raise EntryError(_("Project Profile 无法解析：{0}").format(exc), "profile-invalid",
                          [_("检查 {0} 是否为合法 JSON").format(PROFILE)]) from exc
-    if not isinstance(data, dict):
-        raise EntryError(_("Project Profile 根节点必须是对象"), "profile-invalid")
     return data
 
 
@@ -92,8 +94,10 @@ def entry_section(profile: dict) -> dict:
     items = entry.get("items")
     if items is not None:
         command = items.get("command") if isinstance(items, dict) else None
-        if not (isinstance(command, list) and command and all(isinstance(part, str) and part for part in command)):
+        if not (isinstance(command, list) and command and all(isinstance(part, str) and part and "\0" not in part for part in command)):
             raise EntryError(_("entry.items.command 必须是非空的参数列表（不经过 shell）"), "profile-invalid")
+        if "write" in items and type(items["write"]) is not bool:
+            raise EntryError(_("entry.items.write 必须是布尔值 true 或 false"), "profile-invalid")
         status_map = items.get("status_map") or {}
         if not isinstance(status_map, dict) or not all(value in GROUP_KEYS for value in status_map.values()):
             raise EntryError(_("entry.items.status_map 的值只能是 ") + " / ".join(GROUP_KEYS), "profile-invalid")
@@ -113,12 +117,12 @@ SOP_ERROR_CODES = {"usage": "usage", "invalid": "usage", "not-found": "not-found
                    "conflict": "conflict", "unavailable": "unavailable", "failed": "failed"}
 
 
-def sop_call(argv: list[str], root: Path) -> tuple[int, dict, list[str]]:
+def sop_call(argv: list[str], root: Path, *, host=None) -> tuple[int, dict, list[str]]:
     """在项目 ``root`` 上运行 sop.py 的子命令；真实与演示两种来源共用，错误转成入口的 EntryError。"""
     import sop as sop_tool  # noqa: PLC0415 - 只有用到 SOP 时才加载
 
     try:
-        return sop_tool.execute([*argv, "--project", str(root)])
+        return sop_tool.execute([*argv, "--project", str(root)], host=host)
     except sop_tool.SopError as exc:
         raise EntryError(str(exc), SOP_ERROR_CODES.get(exc.code, "usage"), exc.next_steps) from exc
     except SystemExit as exc:

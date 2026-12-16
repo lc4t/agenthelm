@@ -401,13 +401,15 @@ class DemoProvider(project_extensions.ExtensionsMixin):
     # -------------------------------------------------------------- find
 
     def find(self, terms: list[str], *, ext: str | None = None, container: str | None = None,
-             limit: int = 10) -> dict:
+             kind: str | None = None, limit: int = 10) -> dict:
         if self.index_state()["status"] == "broken":
             raise DemoError(_("资料索引损坏，暂时无法查找"), "index-broken",
                             [_("重建索引：只改用户缓存里的索引，不改项目文件（5 修复与更新 → 重建索引，或 fix rebuild-index --apply）")])
         results = []
         for asset in self.data["assets"]:
             haystack = " ".join([asset["path"], asset["title"], asset["case_title"], asset["modified"]]).lower()
+            if kind and asset["role"] != kind:
+                continue
             if ext and not asset["name"].lower().endswith("." + ext.lower().lstrip(".")):
                 continue
             if container and container.lower() not in asset["container"].lower():
@@ -418,9 +420,27 @@ class DemoProvider(project_extensions.ExtensionsMixin):
         return {"ok": True, "total": len(results), "returned": min(len(results), limit),
                 "results": results[:limit], "query": {"terms": terms}, "index": self.index_state()}
 
-    def refs(self, path: str) -> dict:
+    def recent(self, limit: int = 15) -> dict:
+        rows = self.find([], limit=len(self.data["assets"]))["results"]
+        results = [row for row in rows if row["role"] in ("deliverable", "draft", "project-file")][:limit]
+        return {"ok": True, "results": results, "returned": len(results), "index": self.index_state()}
+
+    def refs(self, path: str, *, depth: int = 1) -> dict:
         known = self.data["refs"].get(path, {})
-        return {"path": path, "inbound": known.get("inbound", []), "outbound": known.get("outbound", [])}
+        details, seen, frontier = [], {path}, [path]
+        for layer in range(1, depth + 1):
+            following = []
+            for node in frontier:
+                for source in self.data["refs"].get(node, {}).get("inbound", []):
+                    if source not in seen:
+                        details.append({"src": source, "via": "file", "depth": layer})
+                        seen.add(source)
+                        following.append(source)
+            if not following:
+                break
+            frontier = following
+        return {"path": path, "inbound": [row["src"] for row in details],
+                "outbound": known.get("outbound", []), "inbound_details": details}
 
     def act(self, action: str, path: str) -> dict:
         verbs = {"open": _("打开"), "reveal": _("在文件管理器中显示"), "copy": _("复制路径")}
@@ -501,7 +521,7 @@ class DemoProvider(project_extensions.ExtensionsMixin):
             fixes["rebuild-index"] = {
                 "title": _("重建资料索引"), "kind": "index", "network": False,
                 "changes": [_("删除损坏的索引并按当前文件重新登记")],
-                "writes": [{"path": _("~/.cache/agenthelm/assets/<项目摘要>/"), "scope": _("用户缓存")}],
+                "writes": [{"path": _("~/.cache/agenthelm/assets/v3-<项目摘要>/"), "scope": _("用户缓存")}],
                 "custom": [], "breaking": False, "recovery": _("不涉及项目文件；索引可随时再次重建"),
                 "verify": _("重新读取索引状态：最新，文件数与项目一致")}
         chosen = ids or sorted(fixes)
@@ -571,7 +591,7 @@ class DemoProvider(project_extensions.ExtensionsMixin):
     def tools(self) -> list[dict]:
         return copy.deepcopy(self.data["tools"])
 
-    def run_tool(self, tool_id: str) -> dict:
+    def run_tool(self, tool_id: str, *, expected=None) -> dict:
         tool = next((tool for tool in self.data["tools"] if tool["id"] == tool_id), None)
         if tool is None:
             raise DemoError(_("项目没有声明这个工具：{0}").format(tool_id), "not-found")

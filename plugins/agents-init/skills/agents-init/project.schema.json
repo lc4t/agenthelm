@@ -363,6 +363,12 @@
             "root": {
               "$ref": "#/$defs/relativePath"
             },
+            "id_pattern": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "description": "台账识别自定义 Case 编号的正则，按完整编号匹配。 / Full-match pattern for custom Case IDs in the asset index."
+            },
             "artifact_mode": {
               "enum": [
                 "case-local",

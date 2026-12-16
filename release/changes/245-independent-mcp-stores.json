@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "按项目和实际存储分别核对同名 MCP 的更新、退役与去重，保留另一处的归属证据。",
+    "en": "Track updates, retirement and deduplication by project and MCP store, retaining evidence for the other location."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "有资料状态时不能切回缺少保护的旧版。",
+    "en": "With asset state present, runtime use blocks rollback to a legacy version without the required privacy safeguards."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "major",
+      "actions": [
+        "先用可信新版执行 agenthelm runtime status --offline，核对来源、current 和目标版本。停用旧写入器，私下备份资料状态、原生收据和配置。先预览 agenthelm runtime use <版本>。有资料状态或无法排除风险时，切回缺少保护的旧版会退出 2 并保留 current。不要清缓存或改用旧命令绕过。",
+        "保留现场。用可信新版预览 agenthelm runtime use <已安装的兼容版本>，核对后加 --apply，再查 runtime status --offline。若未安装，用可信完整包内 python3 <目录>/plugins/agent-pack/runtime/agenthelm.py runtime install 预览后加 --apply。切换不恢复数据，独立旧程序仍可能切回。详见 agent-pack/references/project-compatibility.md (English: project-compatibility.en.md)。",
+        "Use a trusted new host to check agenthelm runtime status --offline, stop old writers and back up state. If asset state blocks legacy rollback (exit 2), keep current and the caches intact. Preview agenthelm runtime use <compatible-version>, review, add --apply and recheck status. See project-compatibility.en.md to reinstall safely. A standalone old host can still switch."
+      ],
+      "user_action_required": [
+        {
+          "what": "回退前用可信新版核对运行来源和资料状态。受限时保留 current，选择已核实的兼容安装并复查 runtime status --offline。",
+          "session": "current"
+        }
+      ],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": [
+        "agent-pack.runtime-use"
+      ]
+    }
+  ],
+  "suite": null
+}

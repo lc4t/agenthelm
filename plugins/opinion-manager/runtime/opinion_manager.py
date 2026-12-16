@@ -339,7 +339,7 @@ def catalog_payload(catalog: OrderedDict[str, dict[str, Any]]) -> dict[str, Any]
     }
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser(*, include_routes: bool = True) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=_("管理版本化 Opinion 模板并生成统一 OPINION.md"))
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -358,6 +358,13 @@ def build_parser() -> argparse.ArgumentParser:
     context.add_command(subparsers)
     lifecycle.add_command(subparsers)
     inbox.add_command(subparsers)
+    if include_routes:
+        routes = subparsers.add_parser("routes", help=_("只读检查 Opinion 路由"))
+        check = routes.add_subparsers(dest="action", required=True).add_parser("check", help=_("检查路由标记和 Skill 引用"))
+        check.add_argument("--project", type=Path, required=True)
+        check.add_argument("--inventory", help=_("裁剪后的 Skill 清单文件；用 - 从标准输入读取"))
+        check.add_argument("--strict", action="store_true", help=_("路由标记损坏时退出码为 1"))
+        check.add_argument("--output", choices=("text", "json"), default="json")
     migrate.add_command(subparsers)
     return parser
 
@@ -367,6 +374,10 @@ def execute(args: argparse.Namespace) -> tuple[int, str]:
         return context.execute(args)
     if args.command == "lifecycle":
         return lifecycle.execute(args)
+    if args.command == "routes":
+        import route_check
+
+        return route_check.execute(args)
     if args.command == "inbox":
         return inbox.execute(args)
     if args.command == "migrate":
@@ -411,7 +422,8 @@ def execute(args: argparse.Namespace) -> tuple[int, str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = build_parser()
+    argv = sys.argv[1:] if argv is None else argv
+    parser = build_parser(include_routes=argv[:1] != ["inbox"])
     args = parser.parse_args(argv)
     try:
         code, output = execute(args)

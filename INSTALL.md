@@ -107,6 +107,10 @@ npx @sakanano-moe/agenthelm install --client <claude|codex|cursor> --apply
 
 `agenthelm check` 开头的“安装状态”按客户端给出结论、下一条命令（预览形式）、是否改动已有安装与原件恢复位置；`--output json` 的 `install_state.clients.<客户端>` 提供同样的稳定字段（`state`、`base_state`、`sub_status`、`installed`、`missing`、`installs`、`conflicts`、`market_conflict`、`untouched`、`summary`、`next_command`、`modifies_existing`、`modifies_note`、`recovery`，另有 `market_pin`：settings 把市场固定在某个 ref 时的 `{scope, file, ref, target, at_target}`，否则 `null`）。
 
+用 `agenthelm check --project . --client codex --output json` 查看诊断。新增的 `diagnostics` 包含重复安装、版本差异、缺装、旧安装清单和上次钩子错误。关闭更新检查和钩子错误只作提示。Profile 声明了 `capabilities` 且项目检查成功返回时，`capability_doctor` 分列项目问题和提示。客户端逐项差异仍在 `capabilities`。这两组新增结果不改变 `summary`、`--strict` 退出码或会话开始检查。
+
+`agenthelm doctor` 自 7.0.0 起弃用，移除版本未定。请改用 `agenthelm check`（JSON 键 `diagnostics`）。旧命令仍可用，文本模式向 stderr 追加一行提示，JSON 只增加 `deprecations`，其中 `removal` 为 `null`。能力工具 `agent_pack_config.py doctor` 和 `agent_pack_doctor` 继续可用。要单独核对 Opinion 引用，请运行 `agenthelm routes check --project . --client codex`，见[静态诊断与路由契约](plugins/agent-pack/references/check-routes.md)。
+
 `check --output json` 的 `summary.scaffold_info` 只统计 info 级脚手架发现；文本里“脚手架·信息”行还包含 Profile 形态冲突与 schema 未声明字段，这两项合计为 `summary.profile_notes`（整数，不改变 `scaffold_info` 的含义）。文本输出中，同一插件同一版本的不兼容说明只在第一个出现的客户端下完整打印，其余客户端写“同上”；JSON 的逐客户端明细不变。
 
 | 状态（`state`） | 含义 | 下一条命令（先预览） | 会改动已有安装？ | 原件恢复位置 |
@@ -117,7 +121,7 @@ npx @sakanano-moe/agenthelm install --client <claude|codex|cursor> --apply
 | `marketplace` · `current` / `ahead` | 已是最新 / 高于云端 | 无需操作 | — | — |
 | `dev` | 来自其他市场名、本地目录市场、指向别处的软链：显示路径与版本 | `agenthelm update --client <客户端>`（预览里标“不会改动”）；缺的插件用 `install` 补装 | 开发版/本地安装**不会**被 `update` / `migrate` 改动 | 无（不动它们）；想纳入市场管理，自行卸载这处安装后运行 `install` |
 | `legacy` | 只有旧方式安装（复制 + 软链） | `agenthelm migrate --install` | 是，旧安装移走 | `~/.agent-pack/recovery/<时间>-agenthelm-migrate/`（含 `migration.json`） |
-| `mixed` | 同一插件有多处不同来源的安装（市场 + 开发版 / 市场 + 旧方式） | 含旧方式：`agenthelm migrate`；否则 `agenthelm doctor` 查看后自行保留一处 | `migrate` 会移走旧安装；`doctor` 只读 | 同 `legacy` |
+| `mixed` | 同一插件有多处不同来源的安装（市场 + 开发版 / 市场 + 旧方式） | 含旧方式：`agenthelm migrate`；否则 `agenthelm check` 查看后自行保留一处 | `migrate` 会移走旧安装；`check` 只读 | 同 `legacy` |
 | `market-conflict` | `settings.json` 的 `extraKnownMarketplaces.agenthelm` 指向别处，或固定在**旧于目标版本**的 ref（`update` 只会跟随该 ref，版本可能不变；固定的 ref 等于目标 tag 时不再算冲突，`market_conflict` 为 `null`，`market_pin.at_target` 为 `true`） | `agenthelm install --client claude --marketplace-source "<与声明一致的来源，含 #ref>"`（固定 tag 且目标 tag 已知时为 `null`，见下） | 否 | 无；agenthelm 从不修改 `settings.json`，要么自己改那处声明，要么让 `--marketplace-source` 与它一致 |
 
 #### 固定 tag 时没有可直接执行的单条命令

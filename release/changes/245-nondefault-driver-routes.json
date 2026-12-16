@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "迁移预览把显式选择的非默认驱动纳入路由检查，归属冲突、未知路由和越界路径仍阻止归档。",
+    "en": "Include explicitly selected non-default drivers in relocation route checks and keep conflicting claims, unknown routes and unsafe paths blocked."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 import case as case_tool
-from project_base import DEFAULT_TOOLS, EntryError, inside
+from project_base import DEFAULT_TOOLS, EntryError, entry_section, inside, read_profile
 from i18n_orchestrator import _  # noqa: E402
 
 TOOL_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -37,7 +37,9 @@ DIFF_LIMIT = 80
 def record_capability(provider: Any) -> tuple[str, str]:
     adapter = provider.entry["items"]
     if adapter:
-        if adapter.get("write"):
+        if not command_available(provider.root, adapter["command"][0]):
+            return "unavailable", _("事项工具缺失或不可执行")
+        if adapter.get("write") is True:
             return "available", _("经项目工具 {0} 写入").format(' '.join(adapter['command']))
         return "unavailable", _("项目事项工具 {0} 没有声明写接口（entry.items.write）").format(' '.join(adapter['command']))
     if provider.case_command:
@@ -137,6 +139,12 @@ def preview(provider: Any, target: str | None, change: dict) -> dict:
 
 
 def apply(provider: Any, planned: dict) -> dict:
+    current = read_profile(provider.root)
+    entry_section(current)  # Validate types again. Python compares JSON true and 1 as equal.
+    if any(current.get(field) != provider.profile.get(field) for field in ("entry", "work")):
+        raise EntryError(_("写入权限或事项来源已改变，请重新打开项目并预览。"), "conflict")
+    if record_capability(provider)[0] != "available":
+        raise _gap(provider)
     if provider.entry["items"]:
         return _tool_apply(provider, planned)
     change = planned["change"]
@@ -251,7 +259,7 @@ def _still_listed(provider: Any, planned: dict, payload: dict) -> bool:
 def load_tools(provider: Any) -> dict:
     """Declared tools with their current availability; never runs anything."""
     declared = provider.entry["tools"]
-    relative = declared or DEFAULT_TOOLS.as_posix()
+    relative = DEFAULT_TOOLS.as_posix() if declared is None else declared
     try:
         path = inside(provider.root, relative, "entry.tools")
     except EntryError as exc:
@@ -279,16 +287,20 @@ def _tool(provider: Any, item: Any) -> dict:
     tool_id, command = item.get("id"), item.get("command")
     if not isinstance(tool_id, str) or not TOOL_ID_RE.fullmatch(tool_id):
         raise ValueError(_("工具 id 只能用小写字母、数字和连字符：{0!r}").format(tool_id))
-    if not (isinstance(command, list) and command and all(isinstance(part, str) and part for part in command)):
+    if not (isinstance(command, list) and command and all(isinstance(part, str) and part and "\0" not in part for part in command)):
         raise ValueError(_("{0}: command 必须是非空参数列表（不经过 shell）").format(tool_id))
-    requires = item.get("requires") or {}
-    commands = [str(value) for value in requires.get("commands", [command[0]])]
-    env_names = [str(value) for value in requires.get("env", [])]
-    writes = [str(value) for value in item.get("writes", [])]
-    network = bool(item.get("network", False))
-    missing = [name for name in commands if not _command_available(provider.root, name)]
+    requires = item.get("requires", {})
+    network = item.get("network", False)
+    if not isinstance(requires, dict) or type(network) is not bool:
+        raise ValueError(_("requires 必须是对象，network 必须是布尔值"))
+    commands, env_names, writes = requires.get("commands", []), requires.get("env", []), item.get("writes", [])
+    for values in (commands, env_names, writes):
+        if not isinstance(values, list) or any(not isinstance(v, str) or not v.strip() or "\0" in v for v in values):
+            raise ValueError(_("commands、env 和 writes 必须是非空字符串组成的列表"))
+    commands = list(dict.fromkeys([command[0], *commands]))
+    missing = [name for name in commands if not command_available(provider.root, name)]
     unset = [name for name in env_names if not os.environ.get(name)]
-    reasons = ([_("缺少命令 {0}").format(_('、').join(missing))] if missing else []) + \
+    reasons = ([_("缺失或不可执行的命令 {0}").format(_('、').join(missing))] if missing else []) + \
         ([_("缺少环境变量 {0}").format(_('、').join(unset))] if unset else []) + \
         ([_("当前离线")] if network and provider.offline else [])
     return {"id": tool_id, "title": str(item.get("title") or tool_id), "description": str(item.get("description") or ""),
@@ -297,7 +309,7 @@ def _tool(provider: Any, item: Any) -> dict:
             "reason": _("；").join(reasons)}
 
 
-def _command_available(root: Path, name: str) -> bool:
+def command_available(root: Path, name: str) -> bool:
     if Path(name).is_absolute():
         return Path(name).is_file() and os.access(name, os.X_OK)
     if "/" in name:
@@ -305,7 +317,7 @@ def _command_available(root: Path, name: str) -> bool:
             candidate = inside(root, name, _("工具命令"))
         except EntryError:
             return False
-        return candidate.is_file()
+        return candidate.is_file() and os.access(candidate, os.X_OK)
     return shutil.which(name) is not None
 
 
@@ -325,8 +337,17 @@ def check_tools(provider: Any, findings: list[dict], ok: list[str]) -> None:
         ok.append(_("项目工具（{0}/{1} 可用）").format(sum(tool['state'] == 'available' for tool in loaded['tools']), len(loaded['tools'])))
 
 
-def run_tool(provider: Any, tool_id: str, *, capture: bool = True) -> dict:
-    tool = next((tool for tool in load_tools(provider)["tools"] if tool["id"] == tool_id), None)
+def declared_tools(provider: Any) -> list[dict]:
+    loaded = load_tools(provider)
+    if loaded["error"]:
+        raise EntryError(loaded["error"], "tools-invalid")
+    return loaded["tools"]
+
+
+def run_tool(provider: Any, tool_id: str, *, capture: bool = True, expected=None) -> dict:
+    tool = next((tool for tool in declared_tools(provider) if tool["id"] == tool_id), None)
+    if expected is not None and (tool != expected or read_profile(provider.root).get("entry") != provider.profile.get("entry")):
+        raise EntryError(_("工具声明或依赖已改变，请重新预览。"), "conflict")
     if tool is None:
         raise EntryError(_("项目没有声明这个工具：{0}").format(tool_id), "not-found")
     if tool["state"] != "available":

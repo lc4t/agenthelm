@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "恢复可验证的旧版原位升级和外部包关联迁移。未能证明项目身份时仅核对内容，可显式复核原记录，保留原存储和个人服务。",
+    "en": "Restore verified in-place upgrades and external package migration. Check unbound installations without claiming them and support explicit receipt review while preserving stores and personal entries."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "minor",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

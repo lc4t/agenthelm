@@ -198,7 +198,7 @@ class StateClassification(Base):
         diag = self.state()
         self.assertEqual(diag["state"], "mixed")
         self.assertEqual(diag["conflicts"], [{"plugin": "agent-pack", "versions_differ": True, "effective": None}])
-        self.assertEqual(diag["next_command"], f"{agenthelm.CLI} doctor")
+        self.assertEqual(diag["next_command"], f"{agenthelm.CLI} check")
         self.assertFalse(diag["modifies_existing"])
         self.assertIn("未确认", diag["summary"])
         self.records.clear()

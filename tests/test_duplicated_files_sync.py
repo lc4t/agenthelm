@@ -21,6 +21,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 INIT_SCRIPTS = "plugins/agents-init/skills/agents-init/scripts"
 GROUPS: dict[str, tuple[str, ...]] = {
+    "native contract checks": (
+        "scripts/native_contracts.py",
+        "plugins/agent-pack/runtime/agent_pack_interfaces.py",
+    ),
     "i18n runtime": (
         "plugins/agent-pack/runtime/i18n_agent_pack.py",
         "plugins/opinion-manager/runtime/i18n_opinion.py",
@@ -36,6 +40,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
 }
 # Globs that find every copy of a group, so that a new copy cannot be added without being listed above.
 DISCOVERY: dict[str, tuple[str, ...]] = {
+    "native contract checks": ("scripts/native_contracts.py", "plugins/*/runtime/agent_pack_interfaces.py"),
     "i18n runtime": ("plugins/*/runtime/i18n_*.py", f"{INIT_SCRIPTS}/i18n_*.py"),
     "test isolation fixture": ("plugins/*/tests/test_00_hermetic_env.py", f"{INIT_SCRIPTS}/test_00_hermetic_env.py"),
 }

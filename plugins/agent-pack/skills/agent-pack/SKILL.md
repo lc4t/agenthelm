@@ -16,6 +16,8 @@ description: Deterministically inventory, verify, install, sync, migrate and rec
 
 优先使用随附的 `agent-pack` MCP Tool（`agent_pack_inventory` / `agent_pack_doctor` / `agent_pack_bootstrap` / `agent_pack_sync` / `agent_pack_transfer` / `agent_pack_reconcile` / `agent_pack_cloud_sync_safety_check`）；不可用时运行标准库 CLI `runtime/agent_pack_config.py`。执行能力管理前读取 [references/capability-config.md](../../references/capability-config.md)。
 
+Claude 原生 `sync` / `reconcile` 替换冲突时，向用户展示 `operations` 和 `management`，核对目标及后续更新、退役权限。经同意后保留替换选项，用 `expectPlan`（命令行 `--expect-plan`）传回已审预览的 `plan_digest`。直接替换先多做一次预览。无冲突的正常更新保持原流程。禁止自动换取摘要或省略摘要重试。见[跨进程确认](../../references/control.md#跨进程确认) / [Confirmation across processes](../../references/control.en.md#confirmation-across-processes)。
+
 `runtime/agenthelm.py` 另有两个面向人的入口：`project` 转交 project-orchestrator 的项目入口（不需要 AI Agent）；`runtime install|update|use|status` 管理用户级运行时（`~/.local/share/agenthelm/`，项目根目录的启动器优先使用它），写操作默认预览、`--apply` 才执行，新版本装在旁边、旧版本保留。
 
 `agenthelm inventory`（只读）列出各客户端能看到的 Skill 与 MCP：存放位置、重复、description 字节数、可识别的来源；输出带 `schema_version` 的稳定 JSON，契约见 [references/inventory-contract.md](../../references/inventory-contract.md)。

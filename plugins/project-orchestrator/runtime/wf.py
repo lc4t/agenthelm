@@ -3,28 +3,28 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import subprocess
 import sys
-import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import assets  # noqa: E402
 from assets import AssetError, Project  # noqa: E402
+from terminal_render import S, Style, clip, display_width, term_width  # noqa: E402,F401 - public wf imports
+from search_state import clear_last, load_last, save_last, search, recent  # noqa: E402,F401
 from i18n_orchestrator import _, N_  # noqa: E402
 
 USAGE = N_("""wf：人用的文件查找入口，基于交付物台账（runtime/assets.py），无需 Agent。
 
     wf                       交互模式
     wf 笔记 9月1号             直接查（日期、同义词自动识别）
-    wf -o 笔记 9月1号          查到后直接打开最新一个
+    wf -o 笔记 9月1号          打开首组首项（-f 显示，-c 复制）
     wf recent                最近改动的交付物
     wf cases [词]            Case 列表（进行中在前）
     wf refs <路径|序号> [层数]  谁引用它 / 它引用谁
-    wf o|f|c|p|v <序号>       打开 / 在文件管理器中显示 / 复制路径 / 打印路径 / 列出版本（序号指上一次结果）
+    wf o|f|c|p|v|r <序号>       打开 / 在文件管理器中显示 / 复制路径 / 打印路径 / 列出版本 / 引用（序号指上一次结果）
     wf check                 台账巡检摘要
     wf rebuild               强制重建台账
 
@@ -38,56 +38,6 @@ STATUS_LABEL = {"active": N_("进行中"), "waiting": N_("等待"), "done": N_("
 
 
 # ---------------------------------------------------------------- display
-
-class Style:
-    def __init__(self) -> None:
-        self.on = sys.stdout.isatty() and "NO_COLOR" not in os.environ
-
-    def _wrap(self, code: str, text: str) -> str:
-        return f"\033[{code}m{text}\033[0m" if self.on else text
-
-    def bold(self, text: str) -> str:
-        return self._wrap("1", text)
-
-    def dim(self, text: str) -> str:
-        return self._wrap("2", text)
-
-    def cyan(self, text: str) -> str:
-        return self._wrap("36", text)
-
-    def green(self, text: str) -> str:
-        return self._wrap("32", text)
-
-    def yellow(self, text: str) -> str:
-        return self._wrap("33", text)
-
-    def red(self, text: str) -> str:
-        return self._wrap("31", text)
-
-
-S = Style()
-
-
-def display_width(text: str) -> int:
-    return sum(2 if unicodedata.east_asian_width(character) in "WF" else 1 for character in text)
-
-
-def clip(text: str, width: int) -> str:
-    if display_width(text) <= width:
-        return text
-    out, used = "", 0
-    for character in text:
-        size = 2 if unicodedata.east_asian_width(character) in "WF" else 1
-        if used + size > width - 1:
-            break
-        out += character
-        used += size
-    return out + "…"
-
-
-def term_width() -> int:
-    return max(60, min(shutil.get_terminal_size((100, 24)).columns, 120))
-
 
 def status_text(item: dict) -> str:
     status = item.get("status", "")
@@ -118,33 +68,15 @@ def render_groups(groups: list[dict]) -> None:
 
 # ---------------------------------------------------------------- last results
 
-def save_last(project: Project, groups: list[dict]) -> None:
-    """Remember the last result list (paths and versions) in the cache, never in the project."""
-    try:
-        path = project.state_dir(create=True) / assets.LAST_NAME
-        payload = [{"path": group["path"], "name": group["name"], "title": group["title"],
-                    "modified": group["modified"], "versions": group.get("versions", [])} for group in groups]
-        path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-        os.chmod(path, 0o600)
-    except (OSError, AssetError):
-        pass
-
-
-def load_last(project: Project) -> list[dict]:
-    try:
-        data = json.loads((project.state_dir() / assets.LAST_NAME).read_text(encoding="utf-8"))
-    except (OSError, ValueError, AssetError):
-        return []
-    return [item for item in data if isinstance(item, dict) and isinstance(item.get("path"), str)] \
-        if isinstance(data, list) else []
-
-
-def resolve_target(token: str, last: list[dict]) -> dict | None:
+def resolve_target(token: str, last: list[dict], *, quiet: bool = False) -> dict | None:
     if token.isdigit():
-        index = int(token) - 1
+        index = int(token) - 1 if token.isdecimal() and len(token) < 20 else -1
         if 0 <= index < len(last):
             return last[index]
-        print(S.red(_("没有第 {0} 项（上一次结果共 {1} 项）").format(token, len(last))))
+        if not quiet:
+            print(S.red(_("没有第 {0} 项（上一次结果共 {1} 项）").format(token, len(last))))
+            if not last:
+                print(S.dim(_("上次结果已失效，请重新查找")))
         return None
     return {"path": token, "name": Path(token).name, "title": "", "modified": "", "versions": []}
 
@@ -185,7 +117,8 @@ def show_refs(project: Project, path: str, depth: int = 1) -> dict:
         print(S.cyan(_("  被引用：")))
         for item in result["inbound"][:25]:
             via = "" if item["via"] == "file" else S.dim(_("（目录级）"))
-            print(f"    ← {item['src']}{via}")
+            layer = _("（第 {0} 层）").format(item["depth"]) if item["depth"] > 1 else ""
+            print(f"    ← {item['src']}{via}{layer}")
     else:
         print(S.dim(_("  没有被任何 Case 或扫描根里的文件引用")))
     if result["outbound"]:
@@ -200,7 +133,7 @@ def show_refs(project: Project, path: str, depth: int = 1) -> dict:
 def do_search(project: Project, terms: list[str], *, limit: int = 10, **filters: str) -> list[dict]:
     if assets.status(project)["status"] != "fresh":
         print(S.dim(_("（索引更新中…）")))
-    result = assets.find(project, terms, limit=limit, **filters)
+    result = search(project, terms, limit=limit, **filters)
     query = result["query"]
     description = " ".join(query["terms"]) or _("全部")
     if query["dates"]:
@@ -213,8 +146,7 @@ def do_search(project: Project, terms: list[str], *, limit: int = 10, **filters:
     tail = _("共 {0} 组").format(result['total'])
     if result["total"] > result["returned"]:
         tail += _("，只显示前 {0} 组（加关键词收窄）").format(result['returned'])
-    print(S.dim(tail + _("。序号可接 o 打开 / f 显示 / c 复制 / v 版本 / r 引用，例：o1")))
-    save_last(project, result["results"])
+    print(S.dim(tail + _("。序号可接 o 打开 / f 显示 / c 复制 / p 路径 / v 版本 / r 引用，例：o1")))
     return result["results"]
 
 
@@ -231,9 +163,8 @@ def do_cases(project: Project, term: str | None, limit: int = 30) -> dict:
 
 
 def do_recent(project: Project, limit: int) -> dict:
-    result = assets.recent(project, limit=limit)
+    result = recent(project, limit=limit)
     render_groups(result["results"])
-    save_last(project, result["results"])
     return result
 
 
@@ -286,7 +217,7 @@ def split_globals(argv: list[str]) -> tuple[list[str], Path | None, str]:
         if name in ("--project", "--output"):
             if inline:
                 value = inline
-            elif index + 1 < len(argv):
+            elif not _sep and index + 1 < len(argv) and not argv[index + 1].startswith("--"):
                 index += 1
                 value = argv[index]
             else:
@@ -315,7 +246,7 @@ def interactive(project: Project) -> int:
         current = assets.status(project)
     print(S.bold(S.cyan(_("交付物台账"))) + S.dim(_("  ·  {0} 个文件  ·  索引 {1}").format(current.get('file_count', '?'), current.get('built_at', '')[11:16])))
     print(S.dim(_("输入关键词查找；? 帮助；q 退出")))
-    groups: list[dict] = []
+    groups: list[dict] | None = None
     while True:
         try:
             line = input(S.bold(S.cyan(_("\n查找 › ")))).strip()
@@ -333,7 +264,12 @@ def interactive(project: Project) -> int:
             match = re.match(r"^([ofcvrp])\s*(\d+)(?:\s+(\d+))?$", line) or re.match(r"^()(\d+)()$", line)
             if match:
                 key, number, extra = match.group(1) or "o", match.group(2), match.group(3)
-                target = resolve_target(number, groups or load_last(project))
+                rows = load_last(project, expected=groups)
+                if groups and not rows:
+                    raise AssetError(_("上次结果已失效，请重新查找"), "not-found")
+                if rows:
+                    groups = rows
+                target = resolve_target(number, rows)
                 if target is None:
                     continue
                 if key == "v":
@@ -362,11 +298,19 @@ def command(project: Project, argv: list[str], output: str) -> tuple[int, dict |
     head = argv[0]
 
     def number(position: int, default: int) -> int:
-        return int(argv[position]) if len(argv) > position and argv[position].isdigit() else default
+        if len(argv) <= position or not argv[position].isdigit():
+            return default
+        if not argv[position].isdecimal() or len(argv[position]) > 18:
+            raise AssetError(_("序号或数量无效"))
+        return int(argv[position])
 
+    query = argv[1:] if head in ("-o", "-f", "-c") else argv
+    if not any(term.strip() for term in query):
+        clear_last(project)
+        raise AssetError(_("请提供查找词或过滤条件"))
     if output == "json":
         if head in ("recent", "最近"):
-            return 0, assets.recent(project, limit=number(1, 15))
+            return 0, recent(project, limit=number(1, 15))
         if head in ("cases", "case"):
             return 0, assets.cases(project, " ".join(argv[1:]) or None)
         if head == "check":
@@ -374,11 +318,10 @@ def command(project: Project, argv: list[str], output: str) -> tuple[int, dict |
         if head == "rebuild":
             return 0, assets.rebuild(project, force=True)
         if head in ("refs", "r") and len(argv) > 1:
-            target = resolve_target(argv[1], load_last(project))
+            target = resolve_target(argv[1], load_last(project) if argv[1].isdigit() else [], quiet=True)
             return (1, None) if target is None else (0, assets.refs(project, target["path"], depth=number(2, 1)))
-        terms, filters = parse_filters(argv[1:] if head in ("-o", "-f", "-c") else argv)
-        result = assets.find(project, terms, **filters)
-        save_last(project, result["results"])
+        terms, filters = parse_filters(query)
+        result = search(project, terms, **filters)
         return (0 if result["results"] else 1), result
     if head in ("recent", "最近"):
         do_recent(project, number(1, 15))
@@ -394,7 +337,7 @@ def command(project: Project, argv: list[str], output: str) -> tuple[int, dict |
         print(_("{0}：{1} 个文件").format(result['action'], result['file_count']))
         return 0, None
     if (head in ACTIONS and len(argv) > 1 and (argv[1].isdigit() or head == "r")) or (head == "refs" and len(argv) > 1):
-        target = resolve_target(argv[1], load_last(project))
+        target = resolve_target(argv[1], load_last(project) if argv[1].isdigit() else [])
         if target is None:
             return 1, None
         if head in ("r", "refs"):
@@ -406,22 +349,33 @@ def command(project: Project, argv: list[str], output: str) -> tuple[int, dict |
         return 0, None
     flags = {"-o": "open", "-f": "reveal", "-c": "copy"}
     action = flags.get(head)
-    terms, filters = parse_filters(argv[1:] if action else argv)
+    terms, filters = parse_filters(query)
     groups = do_search(project, terms, **filters)
+    if project.profile_found and groups and not action and not filters:
+        print(_("也可用 agenthelm project find 查找，接着用 agenthelm project p 1 打印首项路径。"), file=sys.stderr)
     if action and groups:
-        do_action(action, groups[0]["path"], project)
+        rows = load_last(project, expected=groups)
+        if not rows:
+            raise AssetError(_("上次结果已失效，请重新查找"), "not-found")
+        do_action(action, rows[0]["path"], project)
     return (0 if groups else 1), None
 
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    output = "text"
+    output = "json" if "--output=json" in argv or any(
+        argv[i:i + 2] == ["--output", "json"] for i in range(len(argv))) else "text"
     try:
         argv, start, output = split_globals(argv)
         if argv and argv[0] in ("-h", "--help", "help"):
-            print(_(USAGE))
+            print(json.dumps({"ok": True, "help": _(USAGE)}, ensure_ascii=False) if output == "json" else _(USAGE))
             return 0
-        project = Project.discover(start, explicit=start is not None)
+        try:
+            project = Project.discover(start, explicit=start is not None)
+        except AssetError:
+            if argv and argv[0] == "rebuild":
+                assets.discard_stale(start)
+            raise
         if not argv:
             if output == "json":
                 raise AssetError(_("交互模式不支持 --output json"))

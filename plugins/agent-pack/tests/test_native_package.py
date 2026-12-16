@@ -32,6 +32,7 @@ from agent_pack_config import (  # noqa: E402
 )
 from mcp_server import TOOLS  # noqa: E402
 from test_agent_pack_config import make_project, write_json  # noqa: E402
+from test_sync_preview_parity import snapshot  # noqa: E402
 
 SECRET = "Bearer local-only-value"
 
@@ -154,7 +155,13 @@ class SyncTests(ClaudeCase):
         with self.assertRaises(AgentPackError):
             self.sync(apply=True)
         self.assertFalse(own_skill.is_symlink())
-        result = self.sync(apply=True, replace=True)
+        before = snapshot(self.root)
+        with self.assertRaisesRegex(AgentPackError, "--expect-plan"):
+            self.sync(apply=True, replace=True)
+        preview = self.sync(replace=True)
+        self.assertEqual(preview["conflicts"], {"skills": 1, "mcp": 1})
+        self.assertEqual(snapshot(self.root), before)
+        result = self.sync(apply=True, replace=True, expect_plan=preview["plan_digest"])
         entry = self.config()["mcpServers"]["local-check"]
         self.assertEqual(entry["command"], "python3")
         self.assertEqual(entry["env"], {"CHECKER_TOKEN": "local-token"}, "替换时也保留本机凭据")
@@ -213,6 +220,48 @@ class LegacyInstallTests(ClaudeCase):
         self.assertEqual(report["clients"]["claude"]["coupled"], str(codex_package))
         result = self.sync(apply=True)
         self.assertEqual(result["migrated_from"], str(codex_package))
+        package = self.home / ".claude/agent-pack/packages/notes-lab"
+        self.assertEqual((self.home / ".claude/agent-pack/plugins/notes-lab").resolve(), package.resolve())
+        self.assertEqual((self.home / ".claude/skills/sample-skill").resolve(), (package / "skills/sample-skill").resolve())
+        shutil.rmtree(codex_package)  # Codex 端的包消失，Claude 不受影响
+        after = doctor(self.project, ["claude"], self.home)
+        self.assertTrue(after["ok"], after)
+        args = self.config()["mcpServers"]["search-api"]["args"]
+        launcher_config = Path(args[args.index("--config") + 1])
+        self.assertTrue(launcher_config.is_file(), "启动器配置在 Claude 自己的包里")
+
+    def test_unproven_external_link_requires_manual_review(self) -> None:
+        (self.project / ".env.local").write_text("SEARCH_API_KEY=placeholder\n", encoding="utf-8")
+        (self.project / ".env.local").chmod(0o600)
+        self.set_policy({}, credential_env_file=".env.local")
+        self.set_mcps({
+            "local-check": {"type": "stdio", "command": "python3", "args": ["-m", "checker"]},
+            "search-api": {"type": "stdio", "command": "search-api", "env": {"API_KEY": "${SEARCH_API_KEY}"}},
+        })
+        sync_project(self.project, "codex", home=self.home, apply=True)
+        codex_package = self.home / ".agents/plugins/plugins/notes-lab"
+        install_plugin(codex_package, "claude", home=self.home, apply=True)
+        original = self.home / ".claude/skills/sample-skill"
+        original.unlink()
+        original.symlink_to(self.project / ".agents/skills/sample-skill")
+        report = doctor(self.project, ["claude"], self.home)
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["clients"]["claude"]["coupled"], str(codex_package))
+        self.assertEqual(report["clients"]["claude"]["ownership_conflict"], "legacy-install")
+        with self.assertRaisesRegex(AgentPackError, "legacy-install"):
+            self.sync(apply=True, replace=True)
+        # A bootstrap link proves no project identity. Simulate the documented manual
+        # backup and detachment of this fixture's verified links and MCP entries.
+        backup = self.root / "legacy-backup"
+        backup.mkdir()
+        record = self.home / ".claude/agent-pack/plugins/notes-lab"
+        self.assertEqual(record.resolve(), codex_package)
+        record.rename(backup / "record")
+        (self.home / ".claude/skills/sample-skill").rename(backup / "skill")
+        self.assertEqual(set(self.config()["mcpServers"]), {"local-check", "search-api"})
+        self.config_path.rename(backup / "config")
+        self.assertTrue(self.sync(apply=True)["applied"])
+        self.assertEqual((backup / "record").resolve(), codex_package)
         package = self.home / ".claude/agent-pack/packages/notes-lab"
         self.assertEqual((self.home / ".claude/agent-pack/plugins/notes-lab").resolve(), package.resolve())
         self.assertEqual((self.home / ".claude/skills/sample-skill").resolve(), (package / "skills/sample-skill").resolve())

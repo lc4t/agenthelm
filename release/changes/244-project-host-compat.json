@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "请一起升级 agent-pack 和 project-orchestrator。新版宿主阻止旧首页和不兼容的资料操作，回退前检查本机资料状态。脚本请区分 items_pending、未知值 null 与真零，仅在信任项目时显式运行 progress。",
+    "en": "Upgrade agent-pack and project-orchestrator together. The host blocks legacy home and incompatible asset actions and checks local asset state before rollback. Scripts must distinguish items_pending, unknown null counts and zero. Run progress explicitly only in trusted projects."
+  },
+  "changes": [{
+    "scope": "agent-pack",
+    "level": "patch",
+    "actions": [
+      "agenthelm runtime status --offline",
+      "agent-pack + project-orchestrator → agent-pack/references/project-compatibility.md (English: project-compatibility.en.md)"
+    ],
+    "user_action_required": [],
+    "touches": [],
+    "default_for_existing": "on",
+    "template_changes": [],
+    "contracts": []
+  }],
+  "suite": null
+}

@@ -13,16 +13,18 @@ from pathlib import Path
 from typing import Any
 
 import agent_pack_clients
+import agent_pack_config as core
+from i18n_agent_pack import _
 from agent_pack_config import (
     AgentPackError,
     doctor,
     install_plugin,
     inventory_source,
-    reconcile_project,
-    sync_project,
     transfer_to_project,
 )
 
+
+INTERFACE_REQUIRES = (("agent-pack.native-sync", "call", 2, 2),)
 
 DEFAULT_CLIENTS = agent_pack_clients.default_ids()  # the ``client`` choices of the tools below, read from the drivers
 PROTOCOL_VERSION = "2026-07-28"
@@ -39,6 +41,15 @@ def _plugin_version() -> str:
 
 SERVER_INFO = {"name": "agent-pack", "version": _plugin_version()}
 SERVER_META = {"io.modelcontextprotocol/serverInfo": SERVER_INFO}
+
+
+NATIVE_CONFIRMATION = (
+    "Claude Code requires both replacement permission (replaceMcp, replaceSkills or replace) and expectPlan "
+    "to replace conflicts. If already reviewed, use that plan_digest as expectPlan with apply=true and the same "
+    "options. Otherwise preview with apply=false and review management and operations first. Conflict-free updates need no digest. "
+    "Reinstalling a missing unverified legacy target requires replacement permission only. "
+    "Use expectPlan for a digest. Undeclared arguments are rejected."
+)
 
 
 TOOLS = [
@@ -67,7 +78,7 @@ TOOLS = [
     {
         "name": "agent_pack_reconcile",
         "title": "Reconcile Project and Client Capabilities",
-        "description": "Classify capability drift, safely replace the managed project package, and archive explicitly selected legacy Skills or plugins with rollback. Claude Code gets its own package, MCP entries and Skill links; local credential values are kept unless resetOverrides. apply defaults to false.",
+        "description": "Classify capability drift, safely replace the managed project package, and archive explicitly selected legacy Skills or plugins with rollback. Claude Code gets its own package, MCP entries and Skill links; local credential values are kept unless resetOverrides. apply defaults to false. Claude conflict replacements require permission and expectPlan.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -76,6 +87,7 @@ TOOLS = [
                 "replace": {"type": "boolean", "default": False},
                 "replaceMcp": {"type": "boolean", "default": False},
                 "replaceSkills": {"type": "boolean", "default": False},
+                "expectPlan": {"type": "string", "description": NATIVE_CONFIRMATION},
                 "only": {"type": "array", "items": {"type": "string", "enum": ["mcp", "skills", "plugins"]}, "default": [],
                          "description": "claude: sync only these types; default is all"},
                 "scope": {"type": "string", "enum": ["user", "project", "all"], "default": "all",
@@ -165,7 +177,7 @@ TOOLS = [
     {
         "name": "agent_pack_sync",
         "title": "Sync Project Capabilities to an Agent Client",
-        "description": "Dry-run or install a project's portable capability package into Codex, Cursor or Claude Code. apply defaults to false; replaced content goes to the recovery directory. Claude Code keeps local credential values unless resetOverrides, and only replaces entries it did not install with replace (replaceMcp / replaceSkills limit that to one type; only limits the sync to mcp, skills or plugins).",
+        "description": "Dry-run or install a project's portable capability package into Codex, Cursor or Claude Code. apply defaults to false; replaced content goes to the recovery directory. Claude Code keeps local credential values unless resetOverrides, and requires replacement permission and expectPlan for conflicts (replaceMcp / replaceSkills limit permission to one type, only limits sync to mcp, skills or plugins).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -177,6 +189,7 @@ TOOLS = [
                 "resetOverrides": {"type": "boolean", "default": False},
                 "replaceMcp": {"type": "boolean", "default": False},
                 "replaceSkills": {"type": "boolean", "default": False},
+                "expectPlan": {"type": "string", "description": NATIVE_CONFIRMATION},
                 "only": {"type": "array", "items": {"type": "string", "enum": ["mcp", "skills", "plugins"]}, "default": [],
                          "description": "claude: sync only these types (plugins = package and install record); default is all"},
                 "scope": {"type": "string", "enum": ["user", "project", "all"], "default": "all",
@@ -213,6 +226,18 @@ def _result(payload: dict[str, Any], modern: bool) -> dict[str, Any]:
 def _call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     home_value = arguments.get("home")
     home = Path(home_value) if isinstance(home_value, str) else None
+    if (name in ("agent_pack_sync", "agent_pack_reconcile")
+            and arguments.get("client") in agent_pack_clients.ids_with_sync("native-package")):
+        if not hasattr(core, "require_native_interfaces"):
+            raise AgentPackError("agent-pack.native-sync: missing interface check")
+        core.require_native_interfaces(__file__)
+        # Raw stdio callers can skip schema validation. Never discard a misspelled confirmation.
+        schema = next(tool["inputSchema"] for tool in TOOLS if tool["name"] == name)
+        if arguments.keys() - schema["properties"].keys():
+            raise AgentPackError(_("工具参数含未声明的字段。请移除多余字段，用 expectPlan 传入预览的 plan_digest。"))
+        for key in ("apply", "replace", "replaceMcp", "replaceSkills"):
+            if key in arguments and not isinstance(arguments[key], bool):
+                raise AgentPackError(f"{key} must be a boolean")
     if name == "agent_pack_bootstrap":
         recovery_value = arguments.get("recoveryRoot")
         recovery = Path(recovery_value) if isinstance(recovery_value, str) else None
@@ -230,7 +255,7 @@ def _call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     if name == "agent_pack_reconcile":
         recovery_value = arguments.get("recoveryRoot")
         recovery = Path(recovery_value) if isinstance(recovery_value, str) else None
-        return reconcile_project(
+        return core.reconcile_project(
             Path(arguments["project"]),
             arguments["client"],
             home=home,
@@ -244,6 +269,7 @@ def _call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             only=arguments.get("only", []),
             replace_mcp=bool(arguments.get("replaceMcp", False)),
             replace_skills=bool(arguments.get("replaceSkills", False)),
+            expect_plan=arguments.get("expectPlan", core.NO_CONFIRMATION),
             scope=arguments.get("scope", "all"),
             project_store=arguments.get("projectStore", "local"),
         )
@@ -267,7 +293,7 @@ def _call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         )
     if name == "agent_pack_sync":
         recovery_value = arguments.get("recoveryRoot")
-        return sync_project(
+        return core.sync_project(
             Path(arguments["project"]),
             arguments["client"],
             home=home,
@@ -278,6 +304,7 @@ def _call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             only=arguments.get("only", []),
             replace_mcp=bool(arguments.get("replaceMcp", False)),
             replace_skills=bool(arguments.get("replaceSkills", False)),
+            expect_plan=arguments.get("expectPlan", core.NO_CONFIRMATION),
             scope=arguments.get("scope", "all"),
             project_store=arguments.get("projectStore", "local"),
         )

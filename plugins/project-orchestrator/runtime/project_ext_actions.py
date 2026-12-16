@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from i18n_orchestrator import _, N_  # noqa: E402
-from wf import S
+from terminal_render import S
 import project_extensions as ext
 from project_base import PROFILE, EntryError, read_profile
 

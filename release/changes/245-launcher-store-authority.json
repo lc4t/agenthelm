@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "核实旧启动器的项目身份时保留个人条目和运行文件，按原存储独立更新混合安装。",
+    "en": "Keep personal launcher entries and runtime files during project verification and update mixed legacy installations in their original stores."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

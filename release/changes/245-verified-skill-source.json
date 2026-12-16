@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "同步盘项目 Skill 在复制前后核对来源和规划内容，拒绝发布规划后改变的副本。",
+    "en": "Recheck synchronized project Skill sources and staged content against the plan before publishing."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

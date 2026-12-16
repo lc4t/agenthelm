@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from i18n_agent_pack import _
+from i18n_agent_pack import _, N_
 
 RUNTIME_DIR = Path(__file__).resolve().parent
 if str(RUNTIME_DIR) not in sys.path:
@@ -47,6 +47,30 @@ def unsupported_block(text: str | None, feature: str) -> dict | None:
 
 class ExtError(Exception):
     """A failure that must roll back and be reported without a traceback."""
+
+
+MCP_ACTION_TEXT = {
+    "write-mcp-entry": N_("写入 {to}：条目 {name}（原样复制，不显示任何值）"),
+    "verify-mcp-readback": N_("读回校验 {to}：条目 {name} 与源逐字段一致"),
+    "retire-mcp-entry": N_("校验通过后从 {from} 移除源条目 {name}；原片段存入恢复目录 mcp/（0600），配置文件先整份逐字节备份"),
+    "update-state": N_("更新 agent-pack 的归属记录：{name} → {place}"),
+    "manual-remove-mcp": N_("{ref}：不可由工具归档，见下面的手工命令"),
+}
+
+
+def checked_mcp_writer(directory):
+    """Check before importing a possible old mover, then verify the actual loaded bindings."""
+    try:
+        import agent_pack_config as core
+        path = str(directory / "agent_pack_mcp_move.py")
+        core.require_native_interfaces(path)
+        import agent_pack_mcp_move as writer
+        core.require_native_interfaces(path)
+        return writer
+    except RuntimeError as exc:
+        raise ExtError(str(exc)) from exc
+    except (ImportError, AttributeError, SyntaxError, OSError, ValueError) as exc:
+        raise ExtError(_("原生接口不兼容，请从同一安装重新加载 agent-pack。{0}").format(exc)) from exc
 
 
 def canonical(data: Any) -> str:
@@ -202,7 +226,7 @@ def archive(path: Path, recovery: Path, bucket: str, name: str) -> Path:
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.exists() or destination.is_symlink():
         raise ExtError(f"archive destination exists: {destination.name}")
-    shutil.move(str(path), str(destination))
+    os.rename(path, destination)  # Never copy-and-delete across filesystems.
     return destination
 
 
@@ -210,47 +234,38 @@ def restore_line(archived: Path, original: Path, home: Path) -> str:
     return f"mv {shell_path(archived, home)} {shell_path(original, home)}"
 
 
-def rollback_moves(moved: list[tuple[Path, Path]]) -> None:
-    """Undo archive moves in reverse order; an original that reappeared meanwhile is never overwritten."""
-    for archived, original in reversed(moved):
-        if (archived.exists() or archived.is_symlink()) and not (original.exists() or original.is_symlink()):
-            original.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(archived), str(original))
+def remove_empty_parents(paths):
+    import agent_pack_guard as guard
 
-
-def remove_created(path: Path) -> None:
-    """Remove something this run created (a link, or a directory copy)."""
-    if path.is_symlink():
-        path.unlink()
-    elif path.is_dir():
-        shutil.rmtree(path, ignore_errors=True)
-
-
-def remove_empty_parents(paths: list[Path]) -> None:
-    for path in reversed(paths):
+    missing = []
+    for path, parents in reversed(paths):
         try:
+            if guard.directories(path / "child") != parents:
+                raise guard.Changed("parent-changed")
             path.rmdir()
-        except OSError:
-            pass
+        except (OSError, guard.Changed):
+            missing.append(path)
+    return missing
 
 
-def make_parents(directory: Path) -> list[Path]:
-    """``mkdir -p`` that returns the directories it created, outermost first."""
+def make_parents(directory: Path, created: list[tuple]) -> None:
+    """Create missing directories and remember their identities, outermost first."""
+    import agent_pack_guard as guard
+
     missing = []
     current = directory
     while not current.exists():
         missing.append(current)
         current = current.parent
-    missing.reverse()
-    for item in missing:
+    for item in reversed(missing):
         item.mkdir()
-    return missing
+        created.append((item, guard.directories(item / "child")))
 
 
 def write_private_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
         handle.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
     os.replace(temporary, path)
@@ -263,3 +278,119 @@ def use_color(stream=None) -> bool:
 
 def red(text: str, color: bool) -> str:
     return f"\033[31m{text}\033[0m" if color else text
+
+
+def check_recovery(home, project, override):
+    from agent_pack_guard import directories
+    base = (override or home / ".agent-pack/recovery").expanduser().absolute()
+    if base.resolve() != base or base.is_relative_to(project):
+        raise ValueError("unsafe-recovery")
+    directories(base / "unused", writable=True)
+
+
+def skill_guard(path, boundary, *, retire=False, copying=False):
+    """Bind a reviewed skill tree, permission bits, links and parent chain. No contents in the plan."""
+    import stat
+    import agent_pack_config as core
+    import agent_pack_guard as guard
+
+    real = path.resolve(strict=True)
+    if not real.is_relative_to(boundary) or not real.is_dir() or (retire and path.is_symlink()):
+        raise ExtError("unsafe-source")
+    parents = guard.directories(real, retire)
+    aliases = [(p, guard.identity(p.lstat())) for p in (path, *path.parents) if p.is_symlink()]
+    manifest = tree_manifest(real)
+    if manifest is None or external_links(real, manifest) or not (real / "SKILL.md").is_file():
+        raise ExtError("unsafe-source")
+    keys = []
+    for entry in [real, *sorted(real.rglob("*"))]:
+        s = entry.lstat()
+        keys.append((entry, guard.identity(s)))
+        if stat.S_ISLNK(s.st_mode) or stat.S_ISDIR(s.st_mode):
+            continue
+        if not stat.S_ISREG(s.st_mode) or s.st_nlink != 1:
+            raise ExtError("unsafe-source")
+        if copying:
+            if (entry.name == ".env" or entry.suffix in (".key", ".p12", ".pem")
+                    or s.st_size > guard.MAX_CONFIG
+                    or core.SECRET_VALUE_RE.search(entry.read_bytes().decode("utf-8", "ignore"))):
+                raise ExtError("private-content")
+    return guard.digest([path, parents, aliases, manifest, keys])
+
+
+def archive_skill(path, recovery, name, moved, manifest):
+    """Register the original before publishing the archive, even if rename raises after moving it."""
+    import agent_pack_guard as guard
+
+    expected = guard.tree(path)
+    if expected is None or path.is_symlink() or not readback_matches(manifest, path):
+        raise ExtError("source-changed")
+    destination = recovery / "skills" / name
+    moved.append((destination, path, expected))
+    archived = archive(path, recovery, "skills", name)
+    expected.check(archived, moved=True)
+    if not readback_matches(manifest, archived):
+        raise ExtError("archive-readback")
+    return archived
+
+
+def skill_failure(exc, moved, created, home, project, recovery, made_dirs=()):
+    """Verify each restoration. Keep the published target if the source could not be restored."""
+    import agent_pack_guard as guard
+
+    restored, missing = [], []
+    for archived, path, expected in reversed(moved):
+        try:
+            if not archived.exists() and not archived.is_symlink():
+                expected.check(path)
+            else:
+                guard.move_checked(archived, path, expected, restoring=True)
+            restored.append(display(path, home, project))
+        except Exception:
+            missing.append(display(path, home, project))
+    for path, token in reversed(list(created.items())):
+        try:
+            if missing:
+                raise ExtError("source-unrestored")
+            guard.move_checked(path, recovery / "rollback-copy", token)
+            restored.append(display(path, home, project))
+        except Exception:
+            missing.append(display(path, home, project))
+    missing.extend(display(path, home, project) for path in remove_empty_parents(made_dirs))
+    return {**guard.failure(exc, {"restored": restored, "unrestored": missing}),
+            "recovery_dir": display(recovery, home, project) if recovery else None}
+
+
+def bind_skill_routes(plan, ctx, home, project, legacy_refs, client):
+    """Resolve legacy selectors once. Recheck rule edits against the same pre-move snapshot before each archive."""
+    import agent_pack_inventory as inv
+    import agent_pack_static_inventory as static
+    import agenthelm
+    import agenthelm_routes as routes
+
+    manager = agenthelm.resolve_plugin("opinion-manager", agenthelm.current_env(home),
+                                      accept=lambda p: (p / "runtime/route_check.py").is_file()).path
+    # Same readers as the source inventory, including an explicitly selected non-default driver.
+    snapshot = static.observe_projects(home, [project], inv.clients_with(client), types="skills")
+    selected = [static.resolve_ref(snapshot, legacy) for legacy in legacy_refs]
+    if any(row["client"] != client or row["ownership"]["status"] != "unknown" for row in selected):
+        raise ExtError("managed-or-ambiguous")
+    refs = [row["ref"] for row in selected]
+
+    def impacts():
+        return [routes.route_impacts(manager, snapshot, [project], ref) for ref in refs]
+
+    plan["routes"] = impacts()
+    if any(report["unknown_projects"] for report in plan["routes"]):
+        plan["blocked"].append(blocked("unknown-routes", _("无法读取路由，请核对项目目录、OPINION.md 和收件箱。")))
+
+    def verify():
+        if impacts() != plan["routes"]:
+            raise ExtError("route-drift")
+
+    ctx["verify_routes"] = verify
+
+
+def route_lines(plan):
+    return [_("路由影响与未确认项目") + " " + json.dumps(row, ensure_ascii=False)
+            for row in plan.get("routes", []) if row["impacts"] or row["unknown_projects"]]

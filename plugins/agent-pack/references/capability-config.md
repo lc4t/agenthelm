@@ -20,6 +20,8 @@
 - `project.json` 是客户端扩展，也是机器可读的 Project Profile。
 - 个人偏好和凭据禁止进入可移植公开模板。
 
+项目的 `capabilities.skill_roots` 和插件的 `skills/` 可通过相对软链指向项目内部，例如 `.agents/skills -> ../skills`。独立插件以插件自身为边界。清单和 doctor 遇到越界、断链、环或非目录根时会停止比较，分别报告 `outside-root`、`broken-symlink`、`symlink-loop` 或 `not-a-directory`，避免根据不完整清单判定过期。普通目录可用[静态清单](inventory-contract.md)核对客户端原生入口。
+
 ## CLI
 
 从已加载 Skill 解析插件根目录，再运行：
@@ -69,15 +71,18 @@ python3 /path/to/agent-pack/runtime/agent_pack_config.py --output json bootstrap
 **项目同步到 Claude 用 `sync` / `reconcile --client claude`**，不要用 `bootstrap` 指向别的客户端的包：
 
 - 按项目和 Claude 的 `mcp_client_policy` 单独生成一份包，放在 `~/.claude/agent-pack/packages/<name>/`；安装记录 `~/.claude/agent-pack/plugins/<name>` 改为指向它；Skill 链接与 MCP 条目都指向这份包。
-- `~/.claude/agent-pack/state/<name>.json` 记下本包装进 Claude 的 Skill 与 MCP。项目里新增的会加上，改了的会更新，删掉或被策略排除的会移除；**只动清单里的条目**，用户自己配置的条目从不改动。
-- 与用户自己的同名条目冲突时停止，加 `--replace` 才替换（旧内容进恢复目录）。本机认证默认保留，`--reset-overrides` 丢弃。
+- `~/.claude/agent-pack/state/<name>.json` 记录安装证据。新装、保持原样和按声明更新受管条目无需新增预览步骤。仅附带替换选项或未选范围内有冲突，也无需新增确认。退役须另有归属证据。
+- **实际替换冲突必须同时授权并确认**，包括项目定向替换、未核实的旧条目和手改过的目标。已有预览只需核对 `operations` 和 `management` 中的范围、目标及后续更新和退役权限，把该次 `plan_digest` 作为 `--expect-plan "$DIGEST"` 加到原应用命令（MCP 工具在 `apply=true` 时多传 `expectPlan`）。直接替换多一次预览，保留替换授权，先去掉 `--apply` 或设 `apply=false`。预览后新增冲突、摘要缺失或过期时整批拒绝，重新核对后再应用。旧内容进入恢复目录。用户及 local 认证覆盖值默认保留，`--reset-overrides` 丢弃。详见[跨进程确认](control.md#跨进程确认)。
+- **Claude native conflict replacements** require both permission and confirmation. Keep the replacement options and add only `--expect-plan "$DIGEST"` to the apply command, or `expectPlan` with `apply=true`, using the reviewed `plan_digest`. Direct replacements need one extra preview. Review `operations` and `management`, including the target and future rights. New conflicts after preview block unconfirmed writes across the whole batch. Conflict-free updates need no extra step. See [confirmation across processes](control.en.md#confirmation-across-processes).
+- **旧版未核实目标已缺失**时，核实项目身份后可用 `--replace-mcp` 或 `--replace-skills` 授权重装。仅重装无需摘要，同批有冲突替换则整批需确认。两个原生 MCP 工具均校验参数名，摘要只传 `expectPlan`，误传 `expect_plan` 或 `plan_digest` 会拒绝写入。
+- **Missing unverified legacy targets** require explicit reinstall permission after identity review. Use `--replace-mcp` or `--replace-skills`. Reinstallation alone needs no digest. A conflict replacement in the same batch requires confirmation for the whole plan. Both native MCP tools validate argument names. Pass the digest as `expectPlan`. Using `expect_plan` or `plan_digest` blocks the write.
 - **按类型同步（`--only`）与按类型替换（`--replace-mcp` / `--replace-skills`）**，`sync` 与 `reconcile` 共用，MCP Tool `agent_pack_sync` / `agent_pack_reconcile` 暴露同名参数 `only` / `replaceMcp` / `replaceSkills`：
   - `--only mcp|skills|plugins`（可重复或逗号分隔，不带时为全部）：`mcp` = `~/.claude.json` 里的用户级 MCP 条目；`skills` = `~/.claude/skills/` 里的 Skill 链接；`plugins` = 项目包与安装记录。没选中的类型不出现在 `operations`，不计入冲突，也不写入（包括 `~/.claude.json`）；包是另外两类的载体，所以部分同步仍会安装包，但只替换所选类型对应的部分（`skills/`、`mcp.json` 与 `runtime/`、清单），其余保持已安装的内容。`state` 只更新所选类型的归属记录。
-  - `--replace` 仍替换全部类型的冲突；`--replace-mcp` 只放行 MCP 冲突，`--replace-skills` 只放行 Skill 冲突，没放行类型的冲突照常阻塞。
+  - `--replace` 授权所选范围内的全部冲突替换，`--replace-mcp` 只授权 MCP，`--replace-skills` 只授权 Skill。摘要不能代替授权，未授权的冲突照常阻塞。
   - 预览和结果在有冲突时给出 `conflicts`（按类型计数），并在 `warnings` 里提示：用户级 Skill 与 MCP 条目对所有项目生效，被替换的原件进恢复目录。
   - 显式的 `--retire-skill` / `--retire-plugin` 不受 `--only` 过滤。Codex 与 Cursor 把 Skill、MCP 与清单装在同一个包里，只接受全部类型（`--only mcp,skills,plugins` 等价于不带）；部分选择与 `--replace-skills` 会明确报错、不写入。`--replace-mcp` 在 Codex 等同于对原生远程 MCP 条目使用 `--replace`。`bootstrap` 已有按名称选择的 `--skill` / `--mcp`，不增加 `--only`。
 
-- **作用域声明（`capabilities.default_scope` / `mcp_scope` / `skill_scope`，#67）**：`default_scope` 取 `user`（缺省，对本机所有项目生效）或 `project`（只对本项目生效）；`mcp_scope`、`skill_scope` 是「名称 → `user|project`」的映射，覆盖 `default_scope`。取值非法会明确报错。旧版运行时忽略这些键。不写这些键时，`sync` / `reconcile` 的输出、`state` 与磁盘内容与以前完全相同。`--project-store local|file`（缺省 `local`，仅 Claude；MCP Tool 参数 `projectStore`）选择项目级 MCP 的存储。
+- **作用域声明（`capabilities.default_scope` / `mcp_scope` / `skill_scope`，#67）**：`default_scope` 取 `user`（缺省，对本机所有项目生效）或 `project`（只对本项目生效）；`mcp_scope`、`skill_scope` 是「名称 → `user|project`」的映射，覆盖 `default_scope`。取值非法会明确报错。旧版运行时忽略这些键。未声明作用域时沿用用户级默认值，归属记录另存安装证据。`--project-store local|file`（缺省 `local`，仅 Claude；MCP Tool 参数 `projectStore`）选择项目级 MCP 的存储。
   - 声明为 `project` 的条目**不会写到用户级**。Claude 的 MCP 条目写到 `--project-store` 指定的位置：`local`（缺省）是 `~/.claude.json` 里 `projects[<项目绝对路径>].mcpServers`（私有、不进版本库；该位置是否弹批准，官方文档未说明，**未确认**）；`file` 是项目根 `.mcp.json`，**只允许与机器无关的条目**，命令、参数、工作目录或 env 里含绝对路径、`~`、家目录或本项目路径的条目被拒绝（报错只列字段名，如 `args[0]`，不含值），`.mcp.json` 条目也不保留本机认证值。写 local 时先把原 `~/.claude.json` 备份到恢复目录 `claude.json.before`（权限 `0600`，是用户自己文件的原样副本，输出与我们生成的元数据里没有任何值），原子改写并保持原权限，任一步失败按字节恢复原文件。目标不可写、`projects` 结构无法识别、`.mcp.json` 是符号链接或无法解析时，该条目 `skip-mcp` 并在 `skipped`、`warnings` 里说明原因，**不回退写用户级**。
   - 项目级条目经项目包启动（凭据启动器）时，`--scope project` 要求项目包已安装，否则提示先同步载体（`--scope user` 或 `--only plugins`）。受管项目级条目从项目里删除后，同步会从它所在的 store 移除（只动 `state` 里归属为 `project:local` / `project:file` 的条目）。
   - **Claude 的项目级 Skill**：`<项目>/.claude/skills/<名>` 是指向 Skill 源目录的**相对符号链接**（例如 `../../.agents/skills/<名>`，项目整体搬家后仍有效），不写用户级；项目位于 iCloud、Dropbox、OneDrive、Google Drive 目录（按路径识别）时改为**复制**，预览在 `degraded` 与 `warnings` 里写明（同步盘对符号链接的行为未核实）。同名真实目录或指向别处的链接不属于本包时算冲突，需要 `--replace-skills`（原件进恢复目录 `replaced-project-skills/`）。`.claude` 或 `.claude/skills` 是符号链接、源目录不在项目内时 `skip-skill`，不写入也不回退写用户级。项目里删除该 Skill 或改回用户级时，只归档 `state` 里归属为 `project:link|copy` 的那一份（进恢复目录 `project-skills/`）。
@@ -87,8 +92,8 @@ python3 /path/to/agent-pack/runtime/agent_pack_config.py --output json bootstrap
   - 一旦项目声明了作用域（或传了 `--scope`），预览才多出这些键：每条 `operations` 带 `scope`（`user|project`）与 `store`，另有 `by_scope`、`narrowing`、`skipped`、`migrations`、`shadowed`、`degraded`（有内容才出现），文本输出按存储分组；`state` 追加 `scopes`（条目实际所在位置：`user`、`project:local`、`project:file`，缺省视为 `user`）。
   - `--scope user|project|all`（缺省 `all`，仅 Claude；MCP Tool 参数 `scope`）与 `--only` 正交：`user` 只规划用户级条目与载体包，`project` 只规划声明为项目级的条目，不碰用户级。
 
-- 安装记录原来指向别的目录（旧做法：`bootstrap --plugin ~/.agents/plugins/plugins/<name> --client claude`）时，第一次同步自动迁移：旧记录指向写入恢复目录的 `record.json`，指向旧目录的 Skill 链接改为指向新包。此后 Codex 端的包怎么变、是否删除，都不影响 Claude。
-- 默认只预览；`--apply` 时整笔操作写入同一个恢复目录，任一步失败全部回滚。
+- 对于旧版记录或外部包链接，先验证项目身份、安装拓扑和各条目。可核实的关联保留自动迁移，证据不足时可只读核对。原存储、类型与作用域必须保留，详见[归属诊断与手动恢复](control.md#claude-原生同步的归属与升级)。手工替换的条目须逐类确认，无法核实的退役保持阻断。
+- 默认只预览。`--apply` 失败时逐项核对恢复结果，`partial` 表示恢复不完整，请保留可用副本和恢复目录。
 
 在来源与已初始化项目之间迁移选中的组件：
 

@@ -347,7 +347,10 @@ class BaselineTests(unittest.TestCase):
             document = json.loads(text)
             plan = document.get("plan")
             if isinstance(plan, dict):
-                for key in ("impact", "plan_digest", "next"):
+                # A3 also binds the selected project, physical files and content in decision digests.
+                if plan.get("decision"):
+                    plan["decision"].pop("members_digest", None)
+                for key in ("impact", "plan_digest", "next", "decision_guard", "write_guard", "members_digest", "routes"):
                     plan.pop(key, None)
                 plan["warnings"] = [w for w in plan["warnings"] if not w["code"].startswith("impact-")]
             return document

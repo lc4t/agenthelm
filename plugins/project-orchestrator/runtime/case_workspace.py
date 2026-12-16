@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import stat
 import sys
+import private_paths
 from i18n_orchestrator import _  # noqa: E402
 
 
@@ -71,7 +72,7 @@ def case_root_path(root: Path) -> Path:
             raise WorkspaceError(_('非法 Project Profile'))
         fd = os.open(profile, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0))
         with os.fdopen(fd, 'r', encoding='utf-8') as stream:
-            data = json.load(stream)
+            data = json.load(stream, object_pairs_hook=private_paths.unique_object)
         if not isinstance(data, dict):
             raise WorkspaceError(_('Project Profile 必须是对象'))
         work = data.get('work') or {}

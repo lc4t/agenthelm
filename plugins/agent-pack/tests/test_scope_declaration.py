@@ -65,6 +65,26 @@ class ScopeBase(unittest.TestCase):
                 pass
         return proc.returncode, payload, proc.stdout + proc.stderr
 
+    def refuse_unconfirmed(self, *flags, project=None, command="sync", lang="en", output="json"):
+        """Only for known conflicts, never as a wrapper around ordinary applies."""
+        before = snapshot(self.root)
+        rc, _, out = self.cli(*flags, "--apply", project=project, command=command, lang=lang, output=output)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("--expect-plan", out)
+        self.assertIn("plan_digest", out)
+        self.assertEqual(snapshot(self.root), before)
+        return out
+
+    def review_replacement(self, *flags, project=None, command="sync"):
+        before = snapshot(self.root)
+        self.refuse_unconfirmed(*flags, project=project, command=command)
+        rc, plan, out = self.cli(*flags, project=project, command=command)
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(plan["conflicts"])
+        self.assertTrue(plan["management"])
+        self.assertEqual(snapshot(self.root), before)
+        return plan["plan_digest"]
+
     def state(self, name: str = "proj-a") -> dict:
         return json.loads((self.home / ".claude" / "agent-pack" / "state" / f"{name}.json").read_text())
 
@@ -180,10 +200,12 @@ class PreviewTests(ScopeBase):
     def test_narrowing_counts_other_projects_from_state(self) -> None:
         other = make_project(self.root / "proj-b", "proj-b")
         third = make_project(self.root / "proj-c", "proj-c")
-        for project in (other, third):
-            rc, _, out = self.cli("--apply", "--replace", project=project)   # same names: later projects replace
+        rc, _, out = self.cli("--apply", "--replace", project=other)  # Fresh install, no conflict.
+        self.assertEqual(rc, 0, out)
+        for project in (third, self.project):  # Each replaces the preceding project's user link.
+            digest = self.review_replacement("--replace", project=project)
+            rc, _, out = self.cli("--apply", "--replace", "--expect-plan", digest, project=project)
             self.assertEqual(rc, 0, out)
-        self.cli("--apply", "--replace")
         declare(self.project, mcp_scope={MCP: "project"})
         rc, payload, out = self.cli()
         self.assertEqual(rc, 0, out)

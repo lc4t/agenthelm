@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "保留 wf.py。项目查找可跨进程按序号操作、打印纯路径、查看最近改动和多层引用。项目菜单和扩展可独立于 WF 启动。",
+    "en": "Keep wf.py available. Project search now supports numbered actions across processes, plain paths, recent changes and multi-level references. The project menu and extensions start independently of WF."
+  },
+  "changes": [{
+    "scope": "project-orchestrator",
+    "level": "minor",
+    "actions": [],
+    "user_action_required": [],
+    "touches": [],
+    "default_for_existing": "on",
+    "template_changes": [],
+    "contracts": []
+  }],
+  "suite": null
+}

@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "拒绝项目、记忆与收录策略中的重复 JSON 键，防止旧序号恢复，首页在摘要路径不明时停止读取图谱。",
+    "en": "Reject duplicate JSON keys in project, memory and collection policies. Prevent stale number reuse and skip home graph reads when summary paths are uncertain."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

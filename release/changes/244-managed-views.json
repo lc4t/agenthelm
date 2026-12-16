@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "重建或导出在配置解析时失败会核对项目归属并作废受管页面与序号。只读检查和预览保留文件并拒用失效结果。",
+    "en": "Verify cache ownership and retire managed pages and numbers on early rebuild or export failure. Read-only checks and previews preserve files and reject stale results."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

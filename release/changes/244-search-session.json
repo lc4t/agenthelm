@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "查找菜单和 WF 校验原始结果批次，序号被覆盖后提示重新查找，快捷操作执行前也会复核。",
+    "en": "Bind menu and WF actions to the displayed search batch, prompt for a new search after replacement and recheck shortcuts before execution."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

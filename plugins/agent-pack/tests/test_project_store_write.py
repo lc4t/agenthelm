@@ -128,7 +128,9 @@ class LocalStoreTests(ProjectStoreBase):
         self.assertNotIn(MCP, self.state()["mcps"])
 
     def test_unwritable_target_skips_with_a_warning(self) -> None:
-        with mock.patch.object(claude.os, "access", return_value=False):
+        # Only the target is unwritable. The shared transaction also checks the independent state directory.
+        writable = claude._writable
+        with mock.patch.object(claude, "_writable", side_effect=lambda path: path != self.config_path and writable(path)):
             result = claude.sync_project(self.project, home=self.home, apply=True, recovery_root=self.recovery)
         (item,) = result["skipped"]
         self.assertEqual(item["reason"], "target-not-writable")
@@ -141,7 +143,8 @@ class LocalStoreTests(ProjectStoreBase):
         self.assertEqual(rc, 2, out)
         self.assertIn(f"project-mcp {MCP}", payload["error"])
         self.assertNotIn(FAKE_TOKEN, out)
-        rc, payload, out = self.cli("--apply", "--replace-mcp")
+        digest = self.review_replacement("--replace-mcp")
+        rc, payload, out = self.cli("--apply", "--replace-mcp", "--expect-plan", digest)
         self.assertEqual(rc, 0, out)
         self.assertEqual(payload["conflicts"], {"project_mcp": 1})
         self.assertNotIn(FAKE_TOKEN, out)
@@ -296,7 +299,8 @@ class ProjectFileTests(ProjectStoreBase):
     def test_file_entries_do_not_keep_local_credential_values(self) -> None:
         write_json(self.project / ".mcp.json", {"mcpServers": {MCP: {
             "type": "stdio", "command": "python3", "args": ["-m", "checker"], "env": {"API_TOKEN": FAKE_TOKEN}}}})
-        rc, payload, out = self.cli("--apply", "--project-store", "file", "--replace-mcp")
+        digest = self.review_replacement("--project-store", "file", "--replace-mcp")
+        rc, payload, out = self.cli("--apply", "--project-store", "file", "--replace-mcp", "--expect-plan", digest)
         self.assertEqual(rc, 0, out)
         self.assertNotIn("env", json.loads((self.project / ".mcp.json").read_text())["mcpServers"][MCP])
         self.assertNotIn(FAKE_TOKEN, out)

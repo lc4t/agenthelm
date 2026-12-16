@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "静态清单区分设置和会话证据。显式授权后可对一个匹配快照的可信 stdio 服务分页发现工具，并与导入的客户端记录分别显示。",
+    "en": "Distinguish settings from session evidence in static inventory. With explicit consent, discover tools on one trusted stdio server matching a snapshot and compare them with a supplied client observation."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "minor",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "off",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}

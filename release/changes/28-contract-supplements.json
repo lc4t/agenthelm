@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "同一接口换代只登记一次，补充的不兼容操作须引用本轮提供代号。核验旧客户端的短摘要，完整保留前期说明和最终动作。",
+    "en": "Register an interface upgrade once. Bind supplemental breaking actions to its actual provider generation, check the short notice for older clients and preserve earlier wording alongside the final instructions."
+  },
+  "changes": [
+    {
+      "scope": "suite",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "on",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}
