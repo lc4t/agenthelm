@@ -1669,6 +1669,7 @@
  "类型": "Type",
  "类型、状态和时间": "Type, status and date",
  "粘贴已脱敏且绑定此选择的单行客户端 JSON（未核验），回车取消": "Paste one line of redacted client JSON bound to this selection (unverified). Enter cancels",
+ "精简文本，保留来源和关系，JSON 输出不变": "Compact text with sources and relations. JSON output is unchanged.",
  "索引 {0} 字节，超过 {1} 字节": "The index is {0} bytes, more than {1}",
  "索引 {0} 行，超过 {1} 行": "The index has {0} lines, more than {1}",
  "索引{0}，{1} 个文件": "Index {0}, files: {1}",

@@ -72,6 +72,8 @@ agenthelm project graph lineage mem:MEM-b --output json
 agenthelm project graph path case:REQ-1 sop:check --output json
 ```
 
+Add `--compact` to any of these five queries to reduce repetition. Search retains titles. A document ID already contains its source path after `doc:`. Walks number nodes within one response and retain edge direction, evidence type, inference markers and verification times. Use full IDs for follow-up queries. Overview shows totals only. Omit the flag for hubs, raw evidence and depth. Truncation warnings still apply. JSON output is unchanged.
+
 Use overview and search to discover real IDs. The Project JSON envelope contains the result under `data`, including operation, visibility, private_mode, cache_key, search_backend, outcome and truncated. Omit `--output json` for text.
 
 - **overview** reports kind counts, visible case statuses, hubs by distinct neighbor count, due and conflicting memories and a broken link count from visible sources. It does not infer hidden container subtypes. Review times use UTC. Each sample list has at most five entries within an approximately 4 KiB overview.
@@ -92,6 +94,14 @@ hits = graph.search(project, "quarterly", kind="document", limit=10)
 near = graph.neighbors(project, ["case:REQ-1"], depth=2, direction="out", relations=["contains"])
 history = graph.lineage(project, "mem:MEM-b")
 route = graph.path(project, "case:REQ-1", "sop:check")
+```
+
+For text already authorized and loaded locally, group matches by source. Here `text` is one approved document and `label` is its display-safe name. Pass all literal search terms at once. Each matching line is returned in full once with its original line number. For link checks, supply approved paths or explicit IDs as additional literal alternatives on the same line. Omitting `references` matches terms alone. An empty list returns nothing. Check ambiguous names and relative links against the original. Graph queries never open source bodies for this step. This helper neither opens files nor grants access or redacts text. Verify sharing permissions before sending results to a model.
+
+```python
+print(label)
+for number, line in graph.matching_lines(text, ["sources", "related"], references=["MEM-0021", "docs/plan.md"]):
+    print(f"{number}:{line}")
 ```
 
 Each function takes an `assets.Project`, defaults to `refresh=True` and `include_private=False`, returns the CLI data dictionary and raises `assets.AssetError` on errors. Restricted titles and summaries display as `[redacted:private]`. Find opaque IDs using `search --sensitivity private`. Only pass `--include-private` or `include_private=True` with one-time user consent. The opaque ID remains usable for that authorized call. Consent never restores excluded or forbidden material. Use the full default snapshot for pages. The cache key alone does not identify a query, the current review time or authorization.

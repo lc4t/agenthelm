@@ -29,6 +29,25 @@ def _text(value, size=1024):
     return isinstance(value, str) and 0 < len(value) <= size and value.strip() and value.isprintable()
 
 
+def matching_lines(text, terms, *, references=None):
+    """Select complete numbered lines from caller-authorized text, without touching the index or files.
+
+    Terms are literal alternatives. An explicit reference list requires a second
+    literal match on the same line. An empty allowlist cannot expand the search.
+    """
+    def literals(values):
+        _require(isinstance(values, (list, tuple)) and all(_text(x, 4096) for x in values))
+        return tuple(dict.fromkeys(values))
+
+    _require(isinstance(text, str))
+    words = literals(terms)
+    _require(words)
+    anchors = None if references is None else literals(references)
+    for number, line in enumerate(text.splitlines(), 1):
+        if any(word in line for word in words) and (anchors is None or any(ref in line for ref in anchors)):
+            yield number, line
+
+
 def _snapshot(project, include_private, refresh, **options):
     _require(type(include_private) is bool and type(refresh) is bool)
     try:

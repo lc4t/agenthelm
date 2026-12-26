@@ -83,6 +83,55 @@ class GraphQueries(AssetTestCase):
         assets.rebuild(self.p, private_mode="include")
         return hidden
 
+    def test_matching_lines_preserve_full_evidence_and_repeated_locations(self):
+        line = "related: [CASE-003](docs/three.md)" + "字" * 300
+        text = "other source\r\n" + line + "\r\n" + line
+        terms = ["source", "related", "CASE-", "CASE-"]
+        self.assertEqual(list(graph.matching_lines(text, terms)), [(1, "other source"), (2, line), (3, line)])
+        self.assertEqual(list(graph.matching_lines(text, terms, references=["docs/three.md"])),
+                         [(2, line), (3, line)])
+        self.assertEqual(list(graph.matching_lines(text, terms, references=[])), [])
+        for invalid in ([], [""], "CASE-", ["a\nb"]):
+            with self.assertRaises(assets.AssetError):
+                list(graph.matching_lines(text, invalid))
+        with self.assertRaises(assets.AssetError):
+            list(graph.matching_lines(text, terms, references=[""]))
+
+    def test_compact_queries_retain_paths_edges_and_machine_contract(self):
+        self.seed()
+        for args in (("overview",), ("search", "Roadmap"), ("neighbors", "case:A"),
+                     ("lineage", "mem:MEM-1"), ("path", "case:A", "mem:MEM-2")):
+            with self.subTest(args=args):
+                normal = self.call("graph", *args)["data"]
+                compact = self.call("graph", *args, "--compact", machine=False)
+                self.assertEqual(normal, self.call("graph", *args, "--compact")["data"])
+                self.assertIn(normal["visibility"] + "/" + normal["private_mode"], compact)
+                self.assertNotIn("HiddenBody", compact)
+                numbers = {}
+                for num, node in enumerate(normal.get("nodes", []), 1):
+                    numbers[node["node_id"]] = num
+                    self.assertIn(node["node_id"], compact)
+                    if node.get("source_path"):
+                        self.assertIn(node["source_path"], compact)
+                    if node.get("verified_at"):
+                        self.assertIn(node["verified_at"], compact)
+                for edge in normal.get("edges", []):
+                    self.assertIn(f'{numbers[edge["src"]]} {edge["relation"]} {numbers[edge["dst"]]} ', compact)
+                    self.assertIn(edge["origin"] + "/" + edge["evidence_kind"], compact)
+        self.assertEqual(self.call("graph", "search", "Roadmap", "--compact", machine=False)
+                         .count("cases/A/docs/plan.md"), 1)
+
+    def test_compact_respects_redaction_limits_and_empty_result(self):
+        self.private()
+        for args in (("overview",), ("search", "--kind", "container"), ("neighbors", "case:B")):
+            text = self.call("graph", *args, "--compact", machine=False)
+            self.assertNotIn("Sealed", text)
+        empty = self.call("graph", "search", "SealedTitle", "--compact", code=1, machine=False)
+        self.assertIn(project_cli._("没有匹配节点"), empty)
+        limited = self.call("graph", "search", "--kind", "container", "--limit", "1",
+                            "--compact", machine=False)
+        self.assertIn(project_cli._("已截断"), limited)
+
     def test_host_five_commands_text_json_no_external_actions_or_project_writes(self):
         self.seed()
 

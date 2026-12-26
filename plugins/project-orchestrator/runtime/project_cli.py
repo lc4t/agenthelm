@@ -987,7 +987,8 @@ def main(argv: list[str] | None = None) -> int:
                 return project_menu.standalone(project_menu.graph_screen, args.project)
             data = project_graph.run(args, check_entry_api)
             code = EXIT_OK if data["outcome"] == "ok" else EXIT_ATTENTION
-            emit(args.output, code, command, data, project_graph.render(data), False)
+            lines = project_graph.render(data, compact=getattr(args, "compact", False))
+            emit(args.output, code, command, data, lines, False)
             return code
         if command == "scenarios":
             code, data, lines = cmd_scenarios(None, args)

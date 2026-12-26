@@ -68,6 +68,7 @@ def register(graph, shared):
         parser = operations.add_parser(name, parents=[shared], help=help_text, allow_abbrev=False)
         parser.add_argument("--include-private", action="store_true", help=_("仅本次展开已收录的私密元数据"))
         parser.add_argument("--no-refresh", dest="refresh", action="store_false", help=_("仅使用仍然有效的台账"))
+        parser.add_argument("--compact", action="store_true", help=_("精简文本，保留来源和关系，JSON 输出不变"))
         if name != "overview":
             parser.add_argument("--limit", type=int, help=_("最多返回的节点数（1 至 100）"))
         if name in ("neighbors", "path"):
@@ -196,7 +197,39 @@ def migration_notice(data):
     return ""
 
 
-def render(data):
+def _compact(data):
+    """Project only the already authorized result. Never open sources or re-query the index."""
+    lines = [f'{data["operation"]} {data["visibility"]}/{data["private_mode"]}']
+    if "counts" in data:
+        lines.append(_("节点 {0} · 边 {1} · 断链 {2} · 已脱敏 {3}").format(
+            sum(data["counts"].values()), data["edge_count"], data["broken_count"], data["redacted_count"]))
+        lines.append(_("到期记忆 {0}").format(data["due_count"]) + "  " +
+                     _("冲突记忆 {0}").format(data["conflict_count"]))
+    # Local ordinals refer only to this response. Keep full IDs for follow-up queries.
+    numbers = {}
+    for num, node in enumerate(data.get("nodes", ()), 1):
+        key = node["node_id"]
+        numbers[key] = num
+        fields = [str(num), key]
+        source = node.get("source_path")
+        if source and key != "doc:" + source:
+            fields.append(source)
+        if data["operation"] == "search" and node.get("title"):
+            fields.append(node["title"])
+        if node.get("status"):
+            fields.append(node["status"])
+        if node.get("verified_at"):
+            fields.append(_("核实时点 {0}").format(node["verified_at"]))
+        lines.append("  ".join(fields))
+    for edge in data.get("edges", ()):
+        detail = f'{edge["origin"]}/{edge["evidence_kind"]}'
+        if edge.get("inferred"):
+            detail += "/inferred"
+        lines.append(f'{numbers[edge["src"]]} {edge["relation"]} {numbers[edge["dst"]]} [{detail}]')
+    return lines
+
+
+def render(data, *, compact=False):
     if data["operation"] in ("policy", "build"):
         lines = [_("本项目收录范围 · {0}").format(mode_label(data["private_mode"])),
                  _("禁读始终有效。自动刷新沿用选择，查询展开需单次授权，HTML 始终脱敏。")]
@@ -210,6 +243,8 @@ def render(data):
         else:
             lines.append("graph build (--exclude-private | --index-private) [--apply]")
         return lines
+    if compact and data["operation"] != "view":
+        return _finish(data, _compact(data))
     lines = [_("关系图 · {0} · {1} · {2}").format(data["operation"], data["visibility"], data["private_mode"])]
     if data["operation"] == "view":
         lines += [_("节点 {0} · 边 {1} · 断链 {2} · 已脱敏 {3}").format(
@@ -231,6 +266,10 @@ def render(data):
     for edge in data.get("edges", []):
         lines.append(f'{edge["src"]} --{edge["relation"]}--> {edge["dst"]}  '
                      f'[{edge["origin"]}/{edge["evidence_kind"]}] {edge.get("evidence_raw", "")}')
+    return _finish(data, lines)
+
+
+def _finish(data, lines):
     if data["outcome"] not in ("ok", "open_failed"):
         lines.append({"empty": _("没有匹配节点"), "no_path": _("没有符合条件的路径"),
                       "graph_limit": _("图规模超过上限"), "traversal_limit": _("遍历达到上限，路径未确定")}[data["outcome"]])

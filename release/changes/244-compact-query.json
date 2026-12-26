@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "图谱查询可用 --compact 减少重复输出，保留来源、关系、可见范围和截断提示。可对已获准文本合并匹配行并保留行号。",
+    "en": "Reduce repeated graph output with --compact while retaining sources, relations, visibility and truncation warnings. Group matching lines of previously authorized text with their original line numbers."
+  },
+  "changes": [
+    {
+      "scope": "project-orchestrator",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "advisory",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}
