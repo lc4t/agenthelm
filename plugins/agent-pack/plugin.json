@@ -16,5 +16,10 @@
     "inventory",
     "doctor",
     "bootstrap"
-  ]
+  ],
+  "extensions": {
+    "com.openai": {
+      "hooks": "./hooks/hooks.json"
+    }
+  }
 }
