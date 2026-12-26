@@ -29,6 +29,18 @@ def problem(data: dict) -> str:
 
 
 class DeclaredEventTests(unittest.TestCase):
+    def test_codex_portable_manifest_selects_the_bundled_hooks(self) -> None:
+        root = RUNTIME.parent
+        manifest = json.loads((root / "plugin.json").read_text(encoding="utf-8"))
+        entry = manifest["extensions"]["com.openai"]["hooks"]
+        self.assertEqual(entry, "./" + driver("codex")["hooks"]["config"]["plugin_file"])
+        path = root / entry
+        self.assertEqual(path.resolve(), (root / "hooks/hooks.json").resolve())
+        events = json.loads(path.read_text(encoding="utf-8"))["hooks"]
+        self.assertEqual({event: sum(len(group["hooks"]) for group in groups)
+                          for event, groups in events.items()},
+                         {"SessionStart": 2, "UserPromptSubmit": 1, "Stop": 1})
+
     def test_builtin_event_maps_are_the_ones_the_code_used_before(self) -> None:
         native = {c: {e: registry.hook_event_name(c, e) for e in registry.HOOK_EVENTS} for c in ("claude", "codex", "cursor")}
         self.assertEqual(native["claude"], {"session-start": "SessionStart", "prompt-submit": "UserPromptSubmit", "stop": "Stop"})

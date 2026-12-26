@@ -83,6 +83,8 @@ agenthelm project graph lineage mem:MEM-b --output json
 agenthelm project graph path case:REQ-1 sop:check --output json
 ```
 
+需要减少重复输出时，在这五个查询后加 `--compact`。检索保留标题，文档编号 `doc:` 后就是来源路径。邻域、溯源和路径用本次结果的序号标记边的起点与终点，保留方向、证据类型、推断标记和节点核实时点。后续查询请用完整编号。概览只列汇总。查看枢纽、原始证据或深度时去掉此选项。截断提示仍然有效，不能据此断言结果完整。`--output json` 不受影响。
+
 先看概览，检索出实际 `node_id` 后再查邻域、证据链或路径。JSON（JavaScript Object Notation，JavaScript 对象表示法）使用 Project 的统一外层，查询结果在 `data`，含 `operation`、`visibility`、`private_mode`、`cache_key`、`search_backend`、`outcome` 和 `truncated`。省略 `--output json` 输出人读文本。
 
 - **overview** 按类型计数，列出可见 Case 的状态分布、不同相邻节点数最多的枢纽、已到复核时间和存在显式冲突的记忆、可见来源的断链数。隐藏的容器不推测子类。时间按 UTC（Coordinated Universal Time，协调世界时）比较。三份示例列表各最多 5 项，概览约 4 KiB 以内。
@@ -103,6 +105,14 @@ hits = graph.search(project, "季度", kind="document", limit=10)
 near = graph.neighbors(project, ["case:REQ-1"], depth=2, direction="out", relations=["contains"])
 history = graph.lineage(project, "mem:MEM-b")
 route = graph.path(project, "case:REQ-1", "sop:check")
+```
+
+对已单独获准且已经读入本机的文本，可按来源合并回读结果。下面的 `text` 是一份获准文本，`label` 是允许展示的来源名。把同一文件的多个查询词一起传入。同一行命中多次只返回一次，不同行保留各自行号和全文。查引用可传入已获准的完整路径或明确编号，作为同一行还须命中的字面量。省略 `references` 只匹配查询词，空列表不返回任何行。短名称或重名可能误命中，相对链接也可能漏掉，须核对原文。图查询不会自动回读正文。此函数不打开文件、不授权也不脱敏，发送到上下文前仍须确认内容可共享。
+
+```python
+print(label)
+for number, line in graph.matching_lines(text, ["sources", "related"], references=["MEM-0021", "docs/plan.md"]):
+    print(f"{number}:{line}")
 ```
 
 五个函数都接受 `assets.Project`、`refresh=True` 和 `include_private=False`，返回与 CLI（Command-Line Interface，命令行接口）的 `data` 相同的字典，失败抛出 `assets.AssetError`。默认视图用 `[redacted:private]` 占位，私密标题、路径、别名、摘要与时间不参与匹配。收录过的受限节点可用 `search --sensitivity private` 查询不透明编号。只有获得用户当次授权后才传 `--include-private` 或 `include_private=True`，可继续使用该编号。单次授权不能恢复排除或禁读内容。页面使用上文完整默认快照，不能把截断结果当作完整图，也不能仅凭缓存键复用搜索、日期或授权结果。

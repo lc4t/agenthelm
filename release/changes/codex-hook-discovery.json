@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "summary": {
+    "zh": "显式声明 Codex 插件钩子文件，使用户能在 /hooks 中审阅并决定是否信任。",
+    "en": "Declare the Codex plugin hook file explicitly so users can review hooks and decide whether to trust them in /hooks."
+  },
+  "changes": [
+    {
+      "scope": "agent-pack",
+      "level": "patch",
+      "actions": [],
+      "user_action_required": [],
+      "touches": [],
+      "default_for_existing": "advisory",
+      "template_changes": [],
+      "contracts": []
+    }
+  ],
+  "suite": null
+}
